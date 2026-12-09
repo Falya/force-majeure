@@ -77,6 +77,8 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
   const [holding, setHolding] = useState(false);
   const [ended, setEnded] = useState<'survey' | 'screen' | null>(null);
   const journalOpened = useRef(false);
+  /** a press that started during a cascade (hold to speed up) must not commit on release */
+  const holdStarted = useRef(false);
   const best = useRef<{ score: number; act: Act; chain: Kind[]; chips: number; mult: number } | null>(null);
 
   useEffect(() => {
@@ -118,6 +120,9 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
         buildSound();
         setTimeout(() => setBanner(null), REBUILD_MS);
         setPlay(null);
+        setScrub(null);
+        setChain(null);
+        setSelRow(null);
       }
     }, AFTER_CASCADE_MS);
     return () => clearTimeout(id);
@@ -144,6 +149,7 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
   const canStrike = run.phase === 'strike' && !play && !!act;
   const canBuild = run.phase === 'build' && !play;
   const pvCell = pinned ?? hover;
+  const actsTotal = run.tutorial && run.round === 0 ? 1 : rules.actsPerRound;
 
   // ---- previews ----
   const strikePv = useMemo(() => {
@@ -228,12 +234,18 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
   };
 
   const onCell = (i: number, pointer: string) => {
+    if (holdStarted.current) {
+      holdStarted.current = false;
+      return;
+    }
     if (scrub !== null) {
+      // leaving rewind only returns to the live board; it never commits
       setScrub(null);
       setChain(null);
       setSelRow(null);
+      return;
     }
-    const confirm = pinned === i || (pointer === 'mouse' && hover === i);
+    const confirm = pinned === i || (pointer === 'mouse' && pinned === null && hover === i);
     if (canStrike) {
       if (confirm) strike(i);
       else setPinned(i);
@@ -310,7 +322,10 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
     <div
       className="game"
       onPointerDown={(e) => {
-        if (play && !play.finished && (e.target as HTMLElement).closest('.boardwrap')) setHolding(true);
+        if (play && !play.finished && (e.target as HTMLElement).closest('.boardwrap')) {
+          setHolding(true);
+          holdStarted.current = true;
+        }
       }}
     >
       <div className="topbar">
@@ -329,8 +344,8 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
           </div>
         </div>
         <div className="acts">
-          {Array.from({ length: rules.actsPerRound }, (_, k) => (
-            <i key={k} className={k < (run.tutorial && run.round === 0 ? 1 : rules.actsPerRound) - run.actsLeft ? 'used' : ''} />
+          {Array.from({ length: actsTotal }, (_, k) => (
+            <i key={k} className={run.phase !== 'build' && k < actsTotal - run.actsLeft ? 'used' : ''} />
           ))}
         </div>
         {(live || (shown?.finished && shown.c)) && (
@@ -358,7 +373,10 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
           pulse={tutorialCell >= 0 ? [tutorialCell] : []}
           selected={pinned}
           dim={!!play && !play.finished}
-          onEnter={(i) => setHover(i)}
+          onEnter={(i) => {
+            setHover(i);
+            if (pinned !== null && pinned !== i) setPinned(null);
+          }}
           onLeave={() => setHover(null)}
           onCell={onCell}
         />
@@ -420,7 +438,7 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
             <div>
               {t('roundDone', lang)} {run.round + 1}: <b>{fmt(run.roundScore)}</b> / {fmt(run.quota)} {run.roundScore >= run.quota ? '✓' : '✗'}
             </div>
-            <button className="primary big" onClick={toCouncil}>
+            <button className={`primary big ${run.tutorial && run.round === 0 ? 'pulse' : ''}`} onClick={toCouncil}>
               {run.roundScore >= run.quota && run.round + 1 < rounds(rules) ? `🏛 ${t('toCouncil', lang)}` : t('next', lang)} ▶
             </button>
           </div>
