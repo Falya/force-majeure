@@ -1,162 +1,42 @@
 /**
- * Bots and metrics (TZ §7) → docs/bots/latest.md (+ tools/bots/out/top-cascades.json).
- * Usage: tsx src/run.ts [runs=10000] [plannerRuns=200]
- *  - random / greedy / tourist: `runs` runs each;
- *  - omniscient and five "planner" bots (one per building family): `plannerRuns` each (they read full cascades — slow).
- * Metrics: win rate, rounds survived, cascade length, quiet cascades (≤ 2 scoring steps), preview accuracy,
- * winning archetypes (clusters by the set of buildings placed), top-10 longest/strangest cascades.
- * Invariants on every run: replay determinism, no cascade hits the step cap, score is a safe integer.
+ * Bots and metrics (iteration 2 §7.1) → docs/bots/latest.md (+ tools/bots/out/top-cascades.json).
+ * Usage: tsx src/run.ts [simpleRuns=10000] [skilledRuns=200] [greedyRuns=1000]
+ *  - random, tourist: `simpleRuns` each;
+ *  - greedy (full preview + buyer): `greedyRuns`;
+ *  - omniscient, 5 family planners, 10 special-building planners: `skilledRuns` each.
+ * Runs in worker threads. Invariants on every run: replay determinism, no step cap, finite scores.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_RULES, applyAction, makeRng, newRun, xOf, yOf, type Act, type Kind, type Rules, type RunState } from '@fm/sim';
-import { FAMILIES, FAMILY_OF, greedyBot, greedyFullBot, omniscientBot, plannerBot, randomBot, strikeOptions, touristBot, type Strategy } from './strategies';
+import { COMBOS, DEFAULT_RULES } from '@fm/sim';
+import { FAMILIES } from './strategies';
+import { SPECIAL_KINDS, type RunSum } from './play';
+import { runMany } from './pool';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolvePath(here, '../../..');
-const RUNS = Number(process.argv[2] ?? 10000);
-const PLANNER_RUNS = Number(process.argv[3] ?? 200);
-const rules: Rules = DEFAULT_RULES;
+const SIMPLE = Number(process.argv[2] ?? 10000);
+const SKILLED = Number(process.argv[3] ?? 200);
+const GREEDY = Number(process.argv[4] ?? 1000);
+const rules = DEFAULT_RULES;
 
-interface CascadeNote {
-  seed: string;
-  bot: string;
-  round: number;
-  act: Act;
-  target: number;
-  steps: number;
-  events: number;
-  score: number;
-  chain: string;
-  kinds: number;
-}
-
-interface Stats {
-  runs: number;
-  wins: number;
-  roundsSurvived: number;
-  strikes: number;
-  quiet: number;
-  stepsSum: number;
-  scoreByRound: number[][];
-  previewHits: number;
-  previewDecisions: number;
-  archetypes: Map<string, number>;
-  capped: number;
-  nondet: number;
-  badScore: number;
-  lostAt: number[];
-}
-
-const EMOJI: Record<Kind, string> = { grove: '🌲', gas: '⛽', fireworks: '🎆', tower: '🚰', church: '🔔', tv: '📺', zoo: '🦓', food: '🍔', bank: '🏦', windmill: '🌀', house: '🏠' };
-const ACT_EMOJI: Record<Act, string> = { bolt: '⚡', flood: '🌊', meteor: '☄', tornado: '🌪', spark: '🔥', quake: '🫨' };
-const top: CascadeNote[] = [];
-
-/** Archetype of a run = the families that make up ≥ 30 % of its placements (sorted), e.g. "fire+crowd". */
-function archetype(s: RunState): string {
-  const count: Record<string, number> = {};
-  for (const p of s.placed) count[FAMILY_OF[p.kind]] = (count[FAMILY_OF[p.kind]] ?? 0) + 1;
-  const total = s.placed.length || 1;
-  const fams = Object.entries(count)
-    .filter(([, n]) => n / total >= 0.3)
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([f]) => f);
-  return fams.length ? fams.sort().join('+') : 'mixed';
-}
-
-function play(seed: string, bot: Strategy, name: string, st: Stats, measurePreview: boolean): RunState {
-  const rng = makeRng(`bot:${name}:${seed}`);
-  let s = newRun(seed, rules);
-  const actions = [];
-  let guard = 0;
-  while (s.phase !== 'won' && s.phase !== 'lost' && guard++ < 200) {
-    if (measurePreview && s.phase === 'strike') {
-      const opts = strikeOptions(s, rules);
-      let bestFull = 0;
-      let bestPrev = -1;
-      let prevFull = 0;
-      for (const o of opts) {
-        bestFull = Math.max(bestFull, o.full);
-        if (o.preview > bestPrev) {
-          bestPrev = o.preview;
-          prevFull = o.full;
-        }
-      }
-      st.previewDecisions++;
-      if (prevFull >= bestFull) st.previewHits++;
-    }
-    const a = bot(s, rules, rng);
-    actions.push(a);
-    const act = a.type === 'strike' ? s.hand[a.card]! : null;
-    s = applyAction(s, rules, a);
-    if (a.type === 'strike' && s.last) {
-      const c = s.last;
-      st.strikes++;
-      st.stepsSum += c.steps;
-      if (c.scoringSteps <= 2) st.quiet++;
-      if (c.capped) st.capped++;
-      if (!Number.isSafeInteger(c.score)) st.badScore++;
-      (st.scoreByRound[s.round] ??= []).push(c.score);
-      const reacts = c.events.filter((e) => e.type === 'react' && e.b);
-      const kinds = new Set(reacts.map((e) => e.b)).size;
-      const note: CascadeNote = {
-        seed,
-        bot: name,
-        round: s.round + 1,
-        act: act!,
-        target: a.target,
-        steps: c.steps,
-        events: c.events.length,
-        score: c.score,
-        kinds,
-        chain: `${ACT_EMOJI[act!]}(${xOf(a.target)},${yOf(a.target)}) → ${reacts.map((e) => EMOJI[e.b!]).join('')} = ${c.chips}×${c.mult}`,
-      };
-      if (top.length < 10 || note.steps * 10 + kinds > top[top.length - 1]!.steps * 10 + top[top.length - 1]!.kinds) {
-        top.push(note);
-        top.sort((x, y) => y.steps * 10 + y.kinds - (x.steps * 10 + x.kinds) || y.score - x.score);
-        top.length = Math.min(top.length, 10);
-      }
-    }
-  }
-  // replay determinism: the same actions on the same seed give the same run
-  let r = newRun(seed, rules);
-  for (const a of actions) r = applyAction(r, rules, a);
-  if (JSON.stringify({ ...r, last: null }) !== JSON.stringify({ ...s, last: null })) st.nondet++;
-  st.runs++;
-  if (s.phase === 'won') {
-    st.wins++;
-    const at = archetype(s);
-    st.archetypes.set(at, (st.archetypes.get(at) ?? 0) + 1);
-  }
-  if (s.phase === 'lost') st.lostAt[s.round] = (st.lostAt[s.round] ?? 0) + 1;
-  st.roundsSurvived += s.rounds.filter((x) => x.score >= x.quota).length;
-  return s;
-}
-
-function newStats(): Stats {
-  return { runs: 0, wins: 0, roundsSurvived: 0, strikes: 0, quiet: 0, stepsSum: 0, scoreByRound: [], previewHits: 0, previewDecisions: 0, archetypes: new Map(), capped: 0, nondet: 0, badScore: 0, lostAt: [] };
-}
-
-const bots: { name: string; bot: Strategy; runs: number; preview: boolean }[] = [
-  { name: 'random', bot: randomBot, runs: RUNS, preview: false },
-  { name: 'tourist', bot: touristBot, runs: RUNS, preview: false },
-  { name: 'greedy', bot: greedyBot, runs: RUNS, preview: true },
-  { name: 'greedy-full', bot: greedyFullBot, runs: RUNS, preview: false },
-  { name: 'omniscient', bot: omniscientBot, runs: PLANNER_RUNS, preview: false },
-  ...Object.keys(FAMILIES).map((f) => ({ name: `planner:${f}`, bot: plannerBot(f), runs: PLANNER_RUNS, preview: false })),
+const bots: { name: string; runs: number; measure: boolean }[] = [
+  { name: 'random', runs: SIMPLE, measure: false },
+  { name: 'tourist', runs: SIMPLE, measure: false },
+  { name: 'greedy', runs: GREEDY, measure: true },
+  { name: 'omniscient', runs: SKILLED, measure: false },
+  ...Object.keys(FAMILIES).map((f) => ({ name: `planner:${f}`, runs: SKILLED, measure: false })),
+  ...SPECIAL_KINDS.map((k) => ({ name: `planner:${k}`, runs: Math.max(20, Math.round(SKILLED / 2)), measure: false })),
 ];
 
-const results: { name: string; st: Stats; ms: number }[] = [];
-const allWins = new Map<string, number>();
+const results: { name: string; runs: RunSum[]; ms: number }[] = [];
 for (const b of bots) {
-  const st = newStats();
   const t0 = performance.now();
-  for (let i = 0; i < b.runs; i++) play(`s${i}`, b.bot, b.name, st, b.preview);
+  const runs = await runMany(b.name, b.runs, b.measure);
   const ms = performance.now() - t0;
-  results.push({ name: b.name, st, ms });
-  for (const [k, v] of st.archetypes) allWins.set(k, (allWins.get(k) ?? 0) + v);
-  console.log(`${b.name}: ${st.runs} runs, win ${((100 * st.wins) / st.runs).toFixed(1)}%, ${(ms / 1000).toFixed(0)} s`);
+  results.push({ name: b.name, runs, ms });
+  console.log(`${b.name}: ${runs.length} runs, win ${((100 * runs.filter((r) => r.won).length) / runs.length).toFixed(1)}%, ${(ms / 1000).toFixed(0)} s`);
 }
 
 const pct = (a: number, b: number) => (b ? `${((100 * a) / b).toFixed(1)}%` : '—');
@@ -164,59 +44,145 @@ const med = (xs: number[]) => {
   const s = xs.slice().sort((a, b) => a - b);
   return s.length ? s[Math.floor(s.length / 2)]! : 0;
 };
-const totalWins = [...allWins.values()].reduce((a, b) => a + b, 0);
-const archRows = [...allWins.entries()].sort((a, b) => b[1] - a[1]);
-const winningArchetypes = archRows.filter(([, n]) => n / totalWins >= 0.05);
-// skilled play: omniscient + planners (they read full cascades, like a player who has learned the rules)
-const skilled = new Map<string, number>();
-for (const r of results) if (r.name === 'omniscient' || r.name.startsWith('planner')) for (const [k, v] of r.st.archetypes) skilled.set(k, (skilled.get(k) ?? 0) + v);
-const skilledTotal = [...skilled.values()].reduce((a, b) => a + b, 0);
-const skilledRows = [...skilled.entries()].sort((a, b) => b[1] - a[1]);
-const skilledWinning = skilledRows.filter(([k, n]) => k !== 'mixed' && n / skilledTotal >= 0.05);
-const archOf = (name: string) =>
-  [...results.find((r) => r.name === name)!.st.archetypes.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 4)
-    .map(([k, n]) => `${k} ${n}`)
-    .join(', ');
-const inv = results.reduce((a, r) => ({ capped: a.capped + r.st.capped, nondet: a.nondet + r.st.nondet, bad: a.bad + r.st.badScore }), { capped: 0, nondet: 0, bad: 0 });
+const R = (name: string) => results.find((r) => r.name === name)!.runs;
+const all = results.flatMap((r) => r.runs);
+const wins = (rs: RunSum[]) => rs.filter((r) => r.won).length;
+
+// ---- per bot table
+const botRows = results.map(({ name, runs, ms }) => {
+  const strikes = runs.flatMap((r) => r.strikes);
+  const quiet = strikes.filter((s) => s.scoringSteps <= 2).length;
+  const lost: number[] = [];
+  for (const r of runs) if (r.lostAt >= 0) lost[r.lostAt] = (lost[r.lostAt] ?? 0) + 1;
+  const rounds = runs.reduce((a, r) => a + r.rounds.filter((x) => x.score >= x.quota).length, 0);
+  return `| ${name} | ${runs.length} | **${pct(wins(runs), runs.length)}** | ${(rounds / runs.length).toFixed(1)} | ${(strikes.reduce((a, s) => a + s.steps, 0) / Math.max(1, strikes.length)).toFixed(1)} | ${pct(quiet, strikes.length)} | ${lost
+    .map((n, r) => (n ? `р${r + 1}: ${pct(n, runs.length)}` : ''))
+    .filter(Boolean)
+    .join(', ')} | ${(ms / runs.length / 1000).toFixed(2)} |`;
+});
+
+// ---- surplus (score / quota)
+const surplus = (rs: RunSum[], round: number) => med(rs.filter((r) => r.rounds[round]).map((r) => r.rounds[round]!.score / r.rounds[round]!.quota));
+const omni = R('omniscient');
+const greedy = R('greedy');
+const surplusRow = (name: string) => `| ${name} | ${Array.from({ length: 9 }, (_, i) => `×${surplus(R(name), i).toFixed(1)}`).join(' | ')} |`;
+
+// ---- dead hands (greedy)
+const handRounds = greedy.reduce((a, r) => a + r.handRounds, 0);
+const dead = greedy.reduce((a, r) => a + r.deadHands, 0);
+
+// ---- bosses: share of greedy runs that reached a boss round and died there
+const bossRows: string[] = [];
+for (const b of ['fire', 'crowd', 'money', 'herd', 'sky', 'press'] as const) {
+  for (const bot of ['greedy', 'omniscient']) {
+    const rs = R(bot);
+    let met = 0;
+    let killed = 0;
+    for (const r of rs)
+      r.rounds.forEach((x, i) => {
+        if (x.boss !== b) return;
+        met++;
+        if (r.lostAt === i) killed++;
+      });
+    bossRows.push(`| ${b} | ${bot} | ${met} | ${pct(killed, met)} |`);
+  }
+}
+
+// ---- money (greedy = the buyer)
+const fairs = greedy.flatMap((r) => r.fairBuys);
+const inc = greedy.reduce(
+  (a, r) => ({ insurance: a.insurance + r.income.insurance, quota: a.quota + r.income.quota, overkill: a.overkill + r.income.overkill, interest: a.interest + r.income.interest, boss: a.boss + r.income.boss }),
+  { insurance: 0, quota: 0, overkill: 0, interest: 0, boss: 0 },
+);
+const incTotal = inc.insurance + inc.quota + inc.overkill + inc.interest + inc.boss;
+const reached6 = greedy.filter((r) => r.rounds.length >= 6);
+
+// ---- combos (greedy)
+const gStrikes = greedy.flatMap((r) => r.strikes);
+const roundsWithCombo = new Map<string, boolean>();
+for (const r of greedy) for (const s of r.strikes) roundsWithCombo.set(`${r.seed}:${s.round}`, (roundsWithCombo.get(`${r.seed}:${s.round}`) ?? false) || s.combos.length > 0);
+const comboCount: Record<string, number> = {};
+for (const s of gStrikes) for (const c of s.combos) comboCount[c] = (comboCount[c] ?? 0) + 1;
+const comboTotal = Object.values(comboCount).reduce((a, b) => a + b, 0);
+const mineTop = gStrikes.filter((s) => s.mineTop).length;
+
+// ---- archetypes (skilled play: omniscient + planners)
+const skilled = results.filter((r) => r.name === 'omniscient' || r.name.startsWith('planner')).flatMap((r) => r.runs);
+const arch = new Map<string, number>();
+for (const r of skilled) if (r.won) arch.set(r.archetype, (arch.get(r.archetype) ?? 0) + 1);
+const archTotal = [...arch.values()].reduce((a, b) => a + b, 0);
+const archRows = [...arch.entries()].sort((a, b) => b[1] - a[1]);
+const winningArch = archRows.filter(([k, n]) => k !== 'mixed' && n / archTotal >= 0.05);
+
+// ---- specials in wins (all bots)
+const allWins = all.filter((r) => r.won);
+const spRows = SPECIAL_KINDS.map((k) => `${k} ${pct(allWins.filter((r) => r.specialsAtEnd.includes(k)).length, allWins.length)}`);
+
+// ---- invariants
+const inv = { nondet: all.filter((r) => r.nondet).length, capped: all.reduce((a, r) => a + r.capped, 0), bad: all.reduce((a, r) => a + r.badScore, 0) };
+
+// ---- top cascades
+const top = all
+  .flatMap((r) => r.strikes.filter((s) => s.chain).map((s) => ({ ...s, seed: r.seed, bot: r.bot })))
+  .sort((a, b) => b.steps * 10 + b.kinds - (a.steps * 10 + a.kinds) || b.score - a.score)
+  .slice(0, 10);
 
 const L: string[] = [
-  '# Боты: метрики (ТЗ §7)',
+  '# Боты: метрики (итерация 2, §7.1)',
   '',
-  `*${new Date().toISOString().slice(0, 10)}. Команда: \`pnpm --filter @fm/bots bots ${RUNS} ${PLANNER_RUNS}\`. Случайный, турист и жадный — по ${RUNS} забегов; всеведущий и 5 «плановиков» (каждый держится одного семейства зданий) — по ${PLANNER_RUNS}. Квоты раундов: ${rules.quotas.join(' / ')}.*`,
+  `*${new Date().toISOString().slice(0, 10)}. Команда: \`pnpm --filter @fm/bots bots ${SIMPLE} ${SKILLED} ${GREEDY}\`. Случайный и турист — по ${SIMPLE} забегов; жадный (полное превью + покупатель) — ${GREEDY}; всеведущий и плановики по семействам — по ${SKILLED}; плановики по особым зданиям — по ${Math.max(20, Math.round(SKILLED / 2))}. Квоты: ${rules.quotas.join(' / ')}.*`,
   '',
-  '| Бот | Забегов | Побед | Раундов пройдено (ср.) | Средняя длина каскада, шагов | Тихие каскады (≤ 2 шагов со счётом) | Где проигрывает (раунд: доля забегов) |',
-  '|---|---|---|---|---|---|---|',
-  ...results.map(
-    ({ name, st }) =>
-      `| ${name} | ${st.runs} | ${pct(st.wins, st.runs)} | ${(st.roundsSurvived / st.runs).toFixed(1)} | ${(st.stepsSum / st.strikes).toFixed(1)} | ${pct(st.quiet, st.strikes)} | ${st.lostAt
-        .map((n, r) => (n ? `р${r + 1}: ${pct(n, st.runs)}` : ''))
-        .filter(Boolean)
-        .join(', ')} |`,
-  ),
+  '| Бот | Забегов | Побед | Раундов пройдено (ср.) | Каскад, шагов (ср.) | Тихие каскады (≤ 2 шагов со счётом) | Где проигрывает | с/забег |',
+  '|---|---|---|---|---|---|---|---|',
+  ...botRows,
   '',
-  `**Превью.** Жадный бот выбирает удар по превью (первые 2 шага). В ${pct(results.find((r) => r.name === 'greedy')!.st.previewHits, results.find((r) => r.name === 'greedy')!.st.previewDecisions)} решений лучший по превью удар оказался и лучшим по полному каскаду.`,
+  '## Запас (счёт раунда / квота, медиана)',
   '',
-  `**Выигрышные архетипы.** Архетип забега — семейства зданий, из которых ≥ 30 % его построек. Умелая игра (всеведущий + 5 плановиков, ${skilledTotal} побед): архетипов с долей ≥ 5 % побед — **${skilledWinning.length}** (цель ≥ 4): ${skilledWinning.map(([k, n]) => `${k} ${pct(n, skilledTotal)}`).join(', ')}. По всем ботам (${totalWins} побед, в основном жадные): с долей ≥ 5 % — ${winningArchetypes.length}, с долей ≥ 1 % — ${archRows.filter(([, n]) => n / totalWins >= 0.01).length}.`,
+  '| Бот | р1 | р2 | р3 | р4 | р5 | р6 | р7 | р8 | р9 |',
+  '|---|---|---|---|---|---|---|---|---|---|',
+  surplusRow('greedy'),
+  surplusRow('omniscient'),
   '',
-  '| Бот | Самые частые выигрышные архетипы (побед) |',
-  '|---|---|',
-  ...results.filter((r) => r.st.wins > 0).map((r) => `| ${r.name} | ${archOf(r.name)} |`),
+  `Цели: всеведущий в р9 ≤ ×10 — **×${surplus(omni, 8).toFixed(1)}**; жадный в р1–2 ≤ ×3 — **×${surplus(greedy, 0).toFixed(1)} / ×${surplus(greedy, 1).toFixed(1)}**.`,
   '',
-  '| Архетип (все боты) | Побед | Доля |',
+  `**Невыигрываемые руки** (жадный: оценка руки на старте раунда — лучшие 2 удара + предвестник — ниже квоты, и сброс не спас): **${pct(dead, handRounds)}** из ${handRounds} раундов (цель < 3 %).`,
+  '',
+  '## Боссы (доля встреч, где забег закончился на этом боссе; цель ≤ 25 % у жадного)',
+  '',
+  '| Постановление | Бот | Встреч | Убил |',
+  '|---|---|---|---|',
+  ...bossRows,
+  '',
+  '## Деньги (жадный-покупатель)',
+  '',
+  `- Покупка (здание, указ, участок или рерол) в **${pct(fairs.filter(Boolean).length, fairs.length)}** Ярмарок (цель ≥ 70 %).`,
+  `- Доход: страховка ${pct(inc.insurance, incTotal)}, квота ${pct(inc.quota, incTotal)}, **перевыполнение ${pct(inc.overkill, incTotal)}** (цель ≥ 20 %), проценты ${pct(inc.interest, incTotal)}, боссы ${pct(inc.boss, incTotal)}.`,
+  `- Колода изменена указом в **${pct(greedy.filter((r) => r.deckChanged).length, greedy.length)}** забегов (цель ≥ 40 %).`,
+  `- К раунду 6 (дошедшие, ${reached6.length}): заработано медиана **$${med(reached6.map((r) => r.earnedBy6))}**, потрачено **$${med(reached6.map((r) => r.spentBy6))}** (ориентир $35–60).`,
+  '',
+  '## Именованные комбо (жадный)',
+  '',
+  `- Раундов, где было ≥ 1 комбо: **${pct([...roundsWithCombo.values()].filter(Boolean).length, roundsWithCombo.size)}** (цель ≥ 60 %).`,
+  `- Доли срабатываний (цель: ни одно > 25 %): ${COMBOS.map((c) => `${c} ${pct(comboCount[c] ?? 0, comboTotal)}`).join(', ')}.`,
+  `- Удары, где в тройке главных вкладов есть здание игрока 🔨: **${pct(mineTop, gStrikes.length)}** (новости называют 🔨; цель ≥ 80 %).`,
+  '',
+  '## Архетипы',
+  '',
+  `Умелая игра (всеведущий и плановики, ${archTotal} побед). Архетип забега — особое здание (★), если оно в тройке главных вкладов в ≥ 50 % раундов после постройки; иначе семейства, из которых ≥ 30 % обычных построек. Архетипов с долей ≥ 5 %: **${winningArch.length}** (цель ≥ 5, из них ≥ 1 ★; ни один > 35 %): ${winningArch.map(([k, n]) => `${k} ${pct(n, archTotal)}`).join(', ')}.`,
+  '',
+  '| Архетип | Побед | Доля |',
   '|---|---|---|',
-  ...archRows.slice(0, 10).map(([k, n]) => `| ${k} | ${n} | ${pct(n, totalWins)} |`),
+  ...archRows.slice(0, 14).map(([k, n]) => `| ${k} | ${n} | ${pct(n, archTotal)} |`),
   '',
-  `Семейства: ${Object.entries(FAMILIES).map(([f, ks]) => `${f} = ${ks.map((k) => EMOJI[k]).join('')}`).join('; ')}.`,
+  `**Особые здания в победах** (на поле в конце, все боты; цель ≥ 3 % каждое): ${spRows.join(', ')}.`,
   '',
-  ...['greedy', 'greedy-full', 'omniscient'].map((n) => `**Очки за удар по раундам, медиана (${n}):** ` + results.find((r) => r.name === n)!.st.scoreByRound.map((xs, i) => `р${i + 1} ${med(xs)}`).join(', ') + '  '),
+  `Семейства: ${Object.entries(FAMILIES).map(([f, ks]) => `${f} = ${ks.join('/')}`).join('; ')}.`,
   '',
-  '**Топ-10 самых длинных и странных каскадов** (материал для GIF; сид, раунд, акт → кто сработал → фишки×множитель):',
+  '**Топ-10 самых длинных каскадов** (сид, бот, раунд, акт → кто сработал → фишки×множитель):',
   '',
-  ...top.map((n, i) => `${i + 1}. \`${n.seed}\` (${n.bot}), раунд ${n.round}: ${n.chain} — ${n.steps} шагов, ${n.events} событий, ${n.kinds} видов зданий`),
+  ...top.map((n, i) => `${i + 1}. \`${n.seed}\` (${n.bot}), раунд ${n.round + 1}: ${n.chain} — ${n.steps} шагов, ${n.kinds} видов зданий${n.combos.length ? `, комбо: ${n.combos.join(', ')}` : ''}`),
   '',
-  `**Инварианты:** повтор забега по тем же действиям совпал во всех ${results.reduce((a, r) => a + r.st.runs, 0)} забегах — расхождений ${inv.nondet}; каскадов, упёршихся в лимит шагов, — ${inv.capped}; некорректных счётов — ${inv.bad}.`,
+  `**Инварианты:** повтор забега по тем же действиям совпал во всех ${all.length} забегах — расхождений ${inv.nondet}; каскадов, упёршихся в лимит шагов, — ${inv.capped}; некорректных счётов — ${inv.bad}.`,
   '',
 ];
 mkdirSync(join(root, 'docs/bots'), { recursive: true });
