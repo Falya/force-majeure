@@ -6,7 +6,7 @@
  * Hover and click/tap show the same preview; nothing is hover-only (TZ §1).
  */
 import { memo } from 'react';
-import { W, xOf, yOf, type Board as BoardT, type CascadeEvent, type HitKind, type Kind } from '@fm/sim';
+import { W, xOf, yOf, type Act, type Board as BoardT, type CascadeEvent, type HitKind, type Kind } from '@fm/sim';
 import { KindIcon, RuinShape } from './icons';
 
 export const S = 84;
@@ -47,6 +47,9 @@ export interface BoardProps {
   board: BoardT;
   stepEvents: CascadeEvent[];
   stepKey: string;
+  /** the act being played (what falls from the sky on step 0) and the step length, ms (animations scale to it) */
+  act?: Act | null;
+  stepMs?: number;
   strike?: StrikeOverlay | null;
   link?: LinkOverlay | null;
   chain?: CascadeEvent[] | null;
@@ -112,6 +115,64 @@ function Runners({ e }: { e: CascadeEvent }) {
         <circle key={k} cx={cx(e.at) - 12 + (k % 5) * 6} cy={cy(e.at) + 8 + Math.floor(k / 5) * 6} r={3.4} className="dot run" />
       ))}
     </g>
+  );
+}
+
+/** What travels from the cell that fired to the cell it hits. */
+const TRAVEL: Record<HitKind, string> = { fire: '🔥', blast: '💥', water: '💧', herd: '🦓', wind: '🌪️', strike: '⚡', shake: '〰' };
+/** What falls from the sky on the first step. */
+const SKY: Record<Act, string> = { bolt: '⚡', meteor: '☄️', spark: '🔥', tornado: '🌪️', flood: '🌊', quake: '' };
+/** What appears where a hit lands. */
+const LAND: Record<HitKind, string> = { fire: '🔥', blast: '💥', water: '💦', herd: '💨', wind: '💨', strike: '💥', shake: '' };
+
+function Fly({ e, act }: { e: CascadeEvent; act: Act | null }) {
+  if (e.type === 'flee' || e.type === 'shift') return null;
+  if (e.from < 0) {
+    // from the sky: the act itself (the tornado's last cell is the cow)
+    const glyph = act === 'tornado' && e.hit === 'strike' ? '🐄' : act ? SKY[act] : '';
+    if (!glyph) return null;
+    return (
+      <text x={cx(e.at)} y={cy(e.at)} className={`sky ${act === 'flood' ? 'wave' : ''}`} textAnchor="middle" dominantBaseline="central">
+        {glyph}
+      </text>
+    );
+  }
+  const dx = cx(e.at) - cx(e.from);
+  const dy = cy(e.at) - cy(e.from);
+  return (
+    <text
+      x={cx(e.from)}
+      y={cy(e.from)}
+      className={`fly ${e.hit}`}
+      textAnchor="middle"
+      dominantBaseline="central"
+      style={{ ['--dx' as string]: `${dx}px`, ['--dy' as string]: `${dy}px` }}
+    >
+      {TRAVEL[e.hit]}
+    </text>
+  );
+}
+
+/** A building that fired: it jolts; if destroyed, it sinks into its ruin. */
+function Fall({ e }: { e: CascadeEvent }) {
+  if (!e.b) return null;
+  const x = PAD + xOf(e.at) * S + (S - 50) / 2;
+  const y = PAD + yOf(e.at) * S + 6;
+  return (
+    <g className={e.ruin ? 'fall' : 'jolt'}>
+      <KindIcon kind={e.b} size={50} x={x} y={y} />
+    </g>
+  );
+}
+
+function Impact({ e }: { e: CascadeEvent }) {
+  if (e.type === 'pass' || e.type === 'flee' || e.type === 'fizzle') return null;
+  const glyph = e.type === 'fill' ? '💦' : e.type === 'shift' ? '' : e.b === 'church' ? '🙏' : e.b === 'bank' ? '🪙' : e.b === 'tv' ? '📡' : LAND[e.hit];
+  if (!glyph) return null;
+  return (
+    <text x={cx(e.at)} y={cy(e.at) - 4} className={`land ${e.hit} ${e.type}`} textAnchor="middle" dominantBaseline="central">
+      {glyph}
+    </text>
   );
 }
 
@@ -215,23 +276,19 @@ export const BoardView = memo(function BoardView(p: BoardProps) {
         </g>
       )}
 
-      {/* the current cascade step */}
-      <g key={p.stepKey} pointerEvents="none">
+      {/* the current cascade step: things fly from the cell that fired, land, and buildings fall into ruins */}
+      <g key={p.stepKey} pointerEvents="none" className="stepfx" style={{ ['--st' as string]: `${p.stepMs ?? 300}ms` }}>
+        {p.stepEvents.map((e) => (
+          <Fly key={`f${e.id}`} e={e} act={p.act ?? null} />
+        ))}
         {p.stepEvents
-          .filter((e) => e.from >= 0 && e.type !== 'flee' && e.type !== 'pass')
+          .filter((e) => e.type === 'react' && e.b)
           .map((e) => (
-            <line key={`l${e.id}`} x1={cx(e.from)} y1={cy(e.from)} x2={cx(e.at)} y2={cy(e.at)} className="hitline" style={{ stroke: HIT_COLOR[e.hit] }} />
+            <Fall key={`c${e.id}`} e={e} />
           ))}
-        {p.stepEvents
-          .filter((e) => e.type === 'pass')
-          .map((e) => (
-            <circle key={`ps${e.id}`} cx={cx(e.at)} cy={cy(e.at)} r={14} className="passfx" style={{ fill: HIT_COLOR[e.hit] }} />
-          ))}
-        {p.stepEvents
-          .filter((e) => e.type === 'react' || e.type === 'fill' || e.type === 'scorch' || e.type === 'shift')
-          .map((e) => (
-            <circle key={`b${e.id}`} cx={cx(e.at)} cy={cy(e.at)} r={S * 0.45} className="burst" style={{ stroke: HIT_COLOR[e.hit] }} />
-          ))}
+        {p.stepEvents.map((e) => (
+          <Impact key={`i${e.id}`} e={e} />
+        ))}
         {p.stepEvents.map((e) => (
           <Runners key={`r${e.id}`} e={e} />
         ))}

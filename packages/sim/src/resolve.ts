@@ -38,6 +38,8 @@ interface Hit {
   dir: Dir | null;
   left: number;
   seq: number;
+  /** bolt: how many more times the lightning jumps to the nearest building */
+  jumps?: number;
 }
 
 const ORTHO: Dir[] = [
@@ -192,6 +194,11 @@ export function resolve(board0: Board, act: Act, target: number, rules: Rules = 
     emit({ ...h, cause }, 'flee', { n, to });
   };
 
+  // act specials (author request 2026-12-09: every act destroys differently)
+  const wildfire = act === 'spark'; // spark: everything that burns passes the fire on, not only groves
+  const path = act === 'tornado' ? actFootprint('tornado', target) : [];
+  const cowAt = path[path.length - 1] ?? -1;
+
   const fire = (h: Hit, ruinFromHit: Ruin, destroy: boolean): CascadeEvent => {
     const c = cells[h.at]!;
     const b = c.b as Kind;
@@ -220,6 +227,8 @@ export function resolve(board0: Board, act: Act, target: number, rules: Rules = 
     const t1 = h.t + 1;
     const x = xOf(h.at);
     const y = yOf(h.at);
+    if (wildfire && h.kind === 'fire' && b !== 'grove')
+      for (const [dx, dy] of ORTHO) if (inside(x + dx, y + dy)) schedule({ t: t1, at: idx(x + dx, y + dy), kind: 'fire', from: h.at, cause: ev.id, dir: null, left: 0 });
     switch (b) {
       case 'grove':
         for (const [dx, dy] of ORTHO) if (inside(x + dx, y + dy)) schedule({ t: t1, at: idx(x + dx, y + dy), kind: 'fire', from: h.at, cause: ev.id, dir: null, left: 0 });
@@ -257,8 +266,30 @@ export function resolve(board0: Board, act: Act, target: number, rules: Rules = 
     return ev;
   };
 
+  /** Nearest standing building that has not fired, within 3 cells (Manhattan, ties by index). */
+  const nearestBuilding = (from: number): number => {
+    let best = -1;
+    let bestD = 4;
+    for (let i = 0; i < N; i++) {
+      if (i === from || !cells[i]!.b || fired.has(i)) continue;
+      const d = Math.abs(xOf(i) - xOf(from)) + Math.abs(yOf(i) - yOf(from));
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    return best;
+  };
+
   const process = (h: Hit) => {
     const c = cells[h.at]!;
+    // tornado: residents on its path are carried off and dropped where the cow lands
+    if (h.from === -2 && h.at !== cowAt && people[h.at]! > 0) {
+      const n = people[h.at]!;
+      people[cowAt] = people[cowAt]! + n;
+      people[h.at] = 0;
+      emit(h, 'flee', { n, to: cowAt });
+    }
     const travelling = h.dir !== null;
     let ev: CascadeEvent | null = null;
     let goOn = travelling;
@@ -298,8 +329,14 @@ export function resolve(board0: Board, act: Act, target: number, rules: Rules = 
         } else if (travelling) ev = emit(h, 'pass');
         break;
       case 'shake':
-        if (c.b === 'house' && !fired.has(h.at) && people[h.at]! > 0) ev = fire(h, 'rubble', false);
+        // the quake shakes every building in the row: each fires its rule (houses stand, residents run)
+        if (c.b !== null && !fired.has(h.at)) ev = fire(h, 'rubble', c.b !== 'house');
         break;
+    }
+    // bolt: the lightning jumps on to the nearest building
+    if (h.kind === 'strike' && h.jumps && h.jumps > 0) {
+      const next = nearestBuilding(h.at);
+      if (next >= 0) schedule({ t: h.t + 1, at: next, kind: 'strike', from: h.at, cause: ev ? ev.id : h.cause, dir: null, left: 0, jumps: h.jumps - 1 });
     }
     if (goOn && h.dir && h.left > 0) {
       const x = xOf(h.at) + h.dir[0];
@@ -315,13 +352,20 @@ export function resolve(board0: Board, act: Act, target: number, rules: Rules = 
   const sky = (at: number, kind: HitKind, t = 0) => schedule({ t, at, kind, from: -1, cause: -1, dir: null, left: 0 });
   switch (act) {
     case 'bolt':
-      sky(target, 'strike');
+      // chain lightning: the strike, then two jumps to the nearest building
+      schedule({ t: 0, at: target, kind: 'strike', from: -1, cause: -1, dir: null, left: 0, jumps: 2 });
       break;
     case 'spark':
       sky(target, 'fire');
       break;
     case 'meteor':
       for (const at of actFootprint('meteor', target)) sky(at, 'strike');
+      // burning debris on the four diagonals
+      for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+        const x = xOf(target) + dx;
+        const y = yOf(target) + dy;
+        if (inside(x, y)) schedule({ t: 1, at: idx(x, y), kind: 'fire', from: target, cause: -1, dir: null, left: 0 });
+      }
       break;
     case 'flood':
       // a wave from the west edge running east along the row

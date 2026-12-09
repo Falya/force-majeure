@@ -20,14 +20,14 @@ import {
   type Kind,
   type RunState,
 } from '@fm/sim';
-import { ACT_NAME, AFTER_CASCADE_MS, HOLD_SPEEDUP, KIND_NAME, REBUILD_MS, stepMs, t, type Lang } from '@fm/content';
+import { ACT_NAME, ACT_RULE, AFTER_CASCADE_MS, HOLD_SPEEDUP, KIND_NAME, KIND_RULE, REBUILD_MS, REBUILT, RUIN_RULE, TIPS, caption, minutes, stepMs, t, type Lang, type TipId } from '@fm/content';
 import { BoardView, HIT_COLOR, type LinkOverlay, type StrikeOverlay } from './Board';
 import { Hand, Journal, Placards, chainOf, totalChain } from './panels';
 import { ActIcon, KindIcon } from './icons';
-import { buildSound, stepSound, totalSound, uiClick } from './audio';
+import { buildSound, duckMusic, stepSound, totalSound, uiClick } from './audio';
 import { decision, track } from './tele';
 import { Survey } from './Survey';
-import { flag, setFlag } from './settings';
+import { flag, seenTips, setFlag, markTip } from './settings';
 
 const rules = DEFAULT_RULES;
 
@@ -79,9 +79,16 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
   const journalOpened = useRef(false);
   /** a press that started during a cascade (hold to speed up) must not commit on release */
   const holdStarted = useRef(false);
+  const [tipsSeen, setTipsSeen] = useState<Set<string>>(() => (tutorial ? new Set() : seenTips()));
+  const [cascades, setCascades] = useState(0);
   const best = useRef<{ score: number; act: Act; chain: Kind[]; chips: number; mult: number } | null>(null);
 
+  const started = useRef(false);
+  const roundStats = useRef({ destroyed: 0, ran: 0, acts: 0 });
   useEffect(() => {
+    // StrictMode (dev) runs effects twice; log the run once
+    if (started.current) return;
+    started.current = true;
     track('run_start', { seed, tutorial, preview });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -116,7 +123,7 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
     const id = setTimeout(() => {
       setLast(play);
       if (run.phase === 'strike') {
-        setBanner(t('rebuilt', lang));
+        setBanner(REBUILT[roundStats.current.acts % REBUILT.length]![lang]);
         buildSound();
         setTimeout(() => setBanner(null), REBUILD_MS);
         setPlay(null);
@@ -127,6 +134,12 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
     }, AFTER_CASCADE_MS);
     return () => clearTimeout(id);
   }, [play, paused, run.phase, lang]);
+
+  const playing = !!play && !play.finished;
+  useEffect(() => {
+    duckMusic(playing);
+    return () => duckMusic(false);
+  }, [playing]);
 
   // hold (pointer or Space) to speed up
   useEffect(() => {
@@ -190,6 +203,10 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
       if (!best.current || c.score > best.current.score)
         best.current = { score: c.score, act: a, chips: c.chips, mult: c.mult, chain: c.events.filter((e) => e.type === 'react' && e.b).map((e) => e.b!) };
       setPlay({ c, before: run.board, step: -1, finished: false });
+      setCascades((n) => n + 1);
+      roundStats.current.acts++;
+      roundStats.current.destroyed += c.events.filter((e) => e.type === 'react' && e.ruin).length;
+      roundStats.current.ran += c.events.filter((e) => e.type === 'flee').reduce((n, e) => n + (e.n ?? 0), 0);
       setRun(next);
       setSelCard(0);
       setPinned(null);
@@ -221,6 +238,7 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
   const toCouncil = () => {
     uiClick();
     const next = applyAction(run, rules, { type: 'next' });
+    roundStats.current = { destroyed: 0, ran: 0, acts: roundStats.current.acts };
     decision('round_next', { round: run.round, score: run.roundScore, quota: run.quota });
     setRun(next);
     setPlay(null);
@@ -316,6 +334,53 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
   if (tutorialCell >= 0) hint = t('firstHint', lang);
   else if (canStrike) hint = pinned !== null ? `${t('tapAgain', lang)}` : t('strikeHint', lang);
   else if (canBuild) hint = pinned !== null ? `${t('tapAgain', lang)}` : run.tutorial && run.round === 1 && run.buildTurn === 0 ? t('linksHint', lang) : t('buildHint', lang);
+  // ---- coach tips: the first applicable tip not yet seen (the tutorial run shows them all) ----
+  const tipOrder: [TipId, boolean][] = [
+    ['strike1', tutorialCell >= 0],
+    ['watch', !!play && !play.finished && cascades === 1],
+    ['score', roundOver || (!!shown?.finished && cascades === 1)],
+    ['quota', roundOver],
+    ['council', canBuild],
+    ['arrows', canBuild],
+    ['build2', canBuild && run.buildTurn >= 1],
+    ['strike2', canStrike && run.round >= 1 && run.actsLeft === rules.actsPerRound],
+    ['between', canStrike && run.round >= 1 && run.actsLeft < rules.actsPerRound],
+    ['help', canStrike && run.round >= 2],
+  ];
+  const tip = tipOrder.find(([id, when]) => when && !tipsSeen.has(id))?.[0] ?? null;
+  const closeTip = (id: TipId) => {
+    markTip(id);
+    setTipsSeen((x) => new Set(x).add(id));
+    track('tip', { id });
+  };
+  // tips tied to an action close themselves when it happens
+  useEffect(() => {
+    if (cascades >= 1 && !tipsSeen.has('strike1')) closeTip('strike1');
+    if (shown?.finished && cascades >= 1 && !tipsSeen.has('watch')) closeTip('watch');
+  });
+
+  // ---- "what is happening": captions for the current step (or the selected journal row) ----
+  const nameOf = (k: Kind) => KIND_NAME[k][lang];
+  const ref = shown?.before ?? run.board;
+  const nameAt = (cell: number) => {
+    const k = ref.cells[cell]?.b;
+    return k ? KIND_NAME[k][lang] : '…';
+  };
+  const capStep = play && !play.finished ? play.step : scrub !== null ? scrub : selRow;
+  const caps =
+    shown && capStep !== null && capStep >= 0
+      ? shown.c.events
+          .filter((e) => e.t === capStep)
+          .sort((a, b) => b.multAdd + (b.multX - 1) * 50 + b.chips / 10 - (a.multAdd + (a.multX - 1) * 50 + a.chips / 10))
+          .map((e) => ({ e, txt: caption(e, lang, nameOf, nameAt, shown.c.act) }))
+          .filter((x): x is { e: CascadeEvent; txt: string } => !!x.txt)
+          .slice(0, 3)
+      : [];
+
+  // ---- "what is this": the hovered cell when nothing plays ----
+  const infoCell = !playing && pvCell !== null ? pvCell : null;
+  const infoC = infoCell !== null ? run.board.cells[infoCell]! : null;
+
   const boom = stepEvents.some((e) => e.type === 'react' && (e.hit === 'blast' || e.hit === 'strike') && (e.b === 'gas' || e.b === 'fireworks'));
 
   return (
@@ -367,6 +432,8 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
           board={board}
           stepEvents={stepEvents}
           stepKey={stepKey}
+          act={play?.c.act ?? null}
+          stepMs={play ? stepMs(play.c.steps) / (holding ? HOLD_SPEEDUP : 1) : 300}
           strike={strikePv?.overlay ?? null}
           link={linkPv}
           chain={chain}
@@ -380,8 +447,16 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
           onLeave={() => setHover(null)}
           onCell={onCell}
         />
-        {play && !play.finished && <div className="holdhint">⏩ {t('hold', lang)}</div>}
+        {play && !play.finished && !tip && <div className="holdhint">⏩ {t('hold', lang)}</div>}
       </div>
+
+      {tip && (
+        <div className="coach">
+          <span className="cico">💡</span>
+          <span className="ctext">{TIPS[tip][lang]}</span>
+          <button onClick={() => closeTip(tip)}>{t('gotIt', lang)}</button>
+        </div>
+      )}
 
       <div className="side">
         {run.phase === 'build' && (
@@ -411,6 +486,11 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
                 {strikePv.more && <span className="more"> …?</span>}
               </div>
             )}
+            {canStrike && act && (
+              <div className="rulebox">
+                <ActIcon act={act} size={22} /> <b>{ACT_NAME[act][lang]}</b> — {ACT_RULE[act][lang]}
+              </div>
+            )}
           </div>
         )}
 
@@ -418,6 +498,39 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
           <div className="pvscore">
             <KindIcon kind={linkPv.kind} size={24} /> {KIND_NAME[linkPv.kind][lang]}: <span className="lout">→ {linkPv.out.length}</span> <span className="lin">← {linkPv.in.length}</span>
             {linkPv.crowd.length > 0 && <span className="lcrowd"> 🏃 {linkPv.crowd.length}</span>}
+          </div>
+        )}
+
+      {caps.length > 0 && (
+          <div className="captions" key={`c${capStep}`}>
+            <div className="cap">👁 {t('whatsUp', lang)}</div>
+            {caps.map(({ e, txt }) => (
+              <div key={e.id} className="capline">
+                {e.b && e.type === 'react' ? <KindIcon kind={e.b} size={22} /> : <span className="capico">{e.type === 'flee' ? '🏃' : '💧'}</span>}
+                {txt}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {infoC && (infoC.b || infoC.ruin) && (
+          <div className="rulebox info">
+            {infoC.b ? <KindIcon kind={infoC.b} size={26} /> : null}
+            <span>
+              {infoC.b ? (
+                <>
+                  <b>{KIND_NAME[infoC.b][lang]}</b> — {KIND_RULE[infoC.b][lang]}
+                </>
+              ) : (
+                RUIN_RULE[infoC.ruin!][lang]
+              )}
+              {run.board.people[infoCell!]! > 0 && <span className="ppl"> 👤×{run.board.people[infoCell!]}</span>}
+            </span>
+          </div>
+        )}
+        {canBuild && run.offers[selOffer] && (
+          <div className="rulebox">
+            <KindIcon kind={run.offers[selOffer]!} size={22} /> <b>{KIND_NAME[run.offers[selOffer]!][lang]}</b> — {KIND_RULE[run.offers[selOffer]!][lang]}
           </div>
         )}
 
@@ -437,6 +550,7 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
           <div className={`result ${run.roundScore >= run.quota ? 'ok' : 'bad'}`}>
             <div>
               {t('roundDone', lang)} {run.round + 1}: <b>{fmt(run.roundScore)}</b> / {fmt(run.quota)} {run.roundScore >= run.quota ? '✓' : '✗'}
+              <div className="minutes">📜 {minutes(lang, roundStats.current.destroyed, roundStats.current.ran, run.roundScore)}</div>
             </div>
             <button className={`primary big ${run.tutorial && run.round === 0 ? 'pulse' : ''}`} onClick={toCouncil}>
               {run.roundScore >= run.quota && run.round + 1 < rounds(rules) ? `🏛 ${t('toCouncil', lang)}` : t('next', lang)} ▶

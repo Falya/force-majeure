@@ -5,12 +5,13 @@ export interface Settings {
   lang: Lang;
   /** 0–100 */
   volume: number;
+  music: boolean;
 }
 
 const KEY = 'fm.settings';
 
 export function loadSettings(): Settings {
-  const def: Settings = { lang: 'ru', volume: 70 };
+  const def: Settings = { lang: 'ru', volume: 70, music: true };
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) Object.assign(def, JSON.parse(raw) as Partial<Settings>);
@@ -63,4 +64,23 @@ export function previewMode(): '2' | 'full' {
   const q = new URLSearchParams(location.search).get('preview');
   if (q === '2' || q === 'full') return q;
   return import.meta.env.VITE_PREVIEW === 'full' ? 'full' : '2';
+}
+
+/** Coach tips already seen in this browser. */
+export function seenTips(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem('fm.tips') ?? '[]') as string[]);
+  } catch {
+    return new Set();
+  }
+}
+
+export function markTip(id: string): void {
+  try {
+    const s = seenTips();
+    s.add(id);
+    localStorage.setItem('fm.tips', JSON.stringify([...s]));
+  } catch {
+    /* ignore */
+  }
 }

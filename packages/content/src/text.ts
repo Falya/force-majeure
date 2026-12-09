@@ -38,6 +38,9 @@ const TEXT = {
   skip: { ru: 'Пропустить', en: 'Skip' },
   survey: { ru: 'Пара вопросов — минута', en: 'A few questions — one minute' },
   thanks: { ru: 'Спасибо!', en: 'Thank you!' },
+  music: { ru: 'Музыка', en: 'Music' },
+  gotIt: { ru: 'Понятно', en: 'Got it' },
+  whatsUp: { ru: 'Что происходит', en: 'What is happening' },
 } as const;
 
 export type TextKey = keyof typeof TEXT;
