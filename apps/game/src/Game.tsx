@@ -308,7 +308,10 @@ export function Game({ seed, tutorial, lang, paused, onMenu, onAnother }: GamePr
 
   const busy = !!play && play.after !== 'done';
   const roundOver = run.phase === 'score' && (!play || play.after === 'done');
-  const act = run.hand[selCard] ?? run.hand[0];
+  // the selected card, or the first card that can be played now (an omen already used this round cannot)
+  const playableIdx = run.hand.findIndex((a) => canPlayAct(run, a));
+  const selIdx = run.hand[selCard] && canPlayAct(run, run.hand[selCard]) ? selCard : playableIdx >= 0 ? playableIdx : 0;
+  const act = run.hand[selIdx];
   const canStrike = run.phase === 'strike' && !play && !!act && canPlayAct(run, act) && discardSel === null;
   const fairSelKind: Kind | undefined = run.phase === 'fair' && run.fair && fairSel ? (fairSel.src === 'free' ? run.fair.free[fairSel.i] : run.fair.shop[fairSel.i]?.kind) : undefined;
   const canBuild = run.phase === 'fair' && !!fairSelKind;
@@ -370,10 +373,10 @@ export function Game({ seed, tutorial, lang, paused, onMenu, onAnother }: GamePr
   // ---- actions ----
   const strike = useCallback(
     (target: number) => {
-      const a = run.hand[selCard];
+      const a = run.hand[selIdx];
       if (!a) return;
       const ctx0 = ctxFor(run, rules);
-      const next = applyAction(run, rules, { type: 'strike', card: selCard, target }, { frames: true });
+      const next = applyAction(run, rules, { type: 'strike', card: selIdx, target }, { frames: true });
       const c = next.last!;
       decision('strike', { round: run.round, act: a, target, score: c.score, steps: c.steps, events: c.events.length, money: c.money, combos: c.combos.map((x) => x.id), boss: run.boss, omen: isOmen(a) });
       track('cascade', { round: run.round, act: a, steps: c.steps, scoringSteps: c.scoringSteps, chips: c.chips, mult: c.mult, score: c.score, money: c.money, combos: c.combos.map((x) => x.id) });
@@ -392,7 +395,7 @@ export function Game({ seed, tutorial, lang, paused, onMenu, onAnother }: GamePr
       setChain(null);
       setSelRow(null);
     },
-    [run, selCard],
+    [run, selIdx],
   );
 
   const placeAt = useCallback(
@@ -745,7 +748,7 @@ export function Game({ seed, tutorial, lang, paused, onMenu, onAnother }: GamePr
                 return (
                   <button
                     key={`${a}${i}`}
-                    className={`card ${isOmen(a) ? 'omen' : ''} ${discardSel ? (marked ? 'marked' : '') : canStrike && selCard === i ? 'on' : ''} ${run.up.includes(a) ? 'up' : ''}`}
+                    className={`card ${isOmen(a) ? 'omen' : ''} ${discardSel ? (marked ? 'marked' : '') : canStrike && selIdx === i ? 'on' : ''} ${run.up.includes(a) ? 'up' : ''}`}
                     disabled={run.phase !== 'strike' || !!play || (!discardSel && !playable)}
                     onClick={() => {
                       uiClick();

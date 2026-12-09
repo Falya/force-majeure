@@ -1,6 +1,6 @@
-/** Side panels: act cards, council placards with wordless rule diagrams, the cascade journal. */
-import { ACT_NAME, KIND_NAME, t, type Lang } from '@fm/content';
-import type { Act, Cascade, CascadeEvent, Kind } from '@fm/sim';
+/** Side panels: wordless rule diagrams and the cascade journal. */
+import { t, type Lang } from '@fm/content';
+import type { Cascade, CascadeEvent, Kind } from '@fm/sim';
 import { ActIcon, KindIcon } from './icons';
 
 const C = 11;
@@ -66,34 +66,6 @@ export function RuleDiagram({ kind }: { kind: Kind }) {
         </text>
       )}
     </svg>
-  );
-}
-
-export function Placards({ offers, sel, lang, onPick }: { offers: Kind[]; sel: number | null; lang: Lang; onPick: (i: number) => void }) {
-  return (
-    <div className="placards">
-      {offers.map((k, i) => (
-        <button key={`${k}${i}`} className={`placard ${sel === i ? 'on' : ''}`} onClick={() => onPick(i)}>
-          <KindIcon kind={k} size={54} />
-          <div className="pn">{KIND_NAME[k][lang]}</div>
-          <RuleDiagram kind={k} />
-          <div className="stick" />
-        </button>
-      ))}
-    </div>
-  );
-}
-
-export function Hand({ hand, sel, lang, disabled, onPick }: { hand: Act[]; sel: number | null; lang: Lang; disabled?: boolean; onPick?: (i: number) => void }) {
-  return (
-    <div className={`hand ${disabled ? 'off' : ''}`}>
-      {hand.map((a, i) => (
-        <button key={`${a}${i}`} className={`card ${sel === i ? 'on' : ''}`} disabled={disabled} onClick={() => onPick?.(i)}>
-          <ActIcon act={a} size={52} />
-          <div className="cn">{ACT_NAME[a][lang]}</div>
-        </button>
-      ))}
-    </div>
   );
 }
 

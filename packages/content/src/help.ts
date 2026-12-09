@@ -51,12 +51,6 @@ export const ACT_RULE: Record<Act, L> = {
 /** Deadpan council lines after each act and each round (humour from the system, TZ §5). */
 export const REBUILT: L[] = [{ ru: 'Горсовет постановил: отстроить заново', en: 'The council has voted: rebuild' }];
 
-export function minutes(lang: Lang, destroyed: number, ran: number, score: number): string {
-  return lang === 'ru'
-    ? `Протокол: разрушено зданий — ${destroyed}, жителей разбежалось — ${ran}, пострадавших — 0. Молитв — ${score}.`
-    : `Minutes: buildings destroyed ${destroyed}, residents fled ${ran}, casualties 0. Prayers ${score}.`;
-}
-
 export const RUIN_RULE: Record<Ruin, L> = {
   ash: { ru: 'Пепелище: больше не горит.', en: 'Ashes: will not burn again.' },
   crater: { ru: 'Воронка: вода её заполнит, +20.', en: 'Crater: water fills it, +20.' },
