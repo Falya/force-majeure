@@ -71,6 +71,7 @@ button.on { background: #6b5a2d; border-color: #c98b2b; }
 .multv { color: #ff6b6b; }
 .live .x { opacity: 0.7; font-size: 22px; }
 .live .eq { color: #ffe08a; }
+.live .lens { font-size: 16px; opacity: 0.7; }
 .hint {
   position: absolute; left: 24px; top: 60px; z-index: 20; background: #c98b2b; color: #1b1308; font-weight: 700;
   padding: 4px 12px; border-radius: 8px; animation: hintIn 0.3s;
@@ -97,6 +98,8 @@ button.on { background: #6b5a2d; border-color: #c98b2b; }
 .board .cell.pulse .plot { animation: cellPulse 0.9s ease-in-out infinite; }
 @keyframes cellPulse { 50% { fill: #b9862c; } }
 .board .dot { fill: #f3e6c4; }
+.board .mine { font-size: 13px; opacity: 0.85; }
+.jicons .mine { border-bottom: 3px solid #e0a640; border-radius: 2px; }
 .board .crowd { fill: #ffe08a; font-size: 15px; font-weight: 800; }
 .board .glyph { overflow: visible; }
 .reach { fill: rgba(255, 214, 102, 0.1); stroke: rgba(255, 214, 102, 0.45); stroke-dasharray: 4 4; stroke-width: 2; }

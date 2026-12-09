@@ -1,4 +1,4 @@
-/** Post-season survey (TZ §8): ≤ 6 questions, ≤ 1 minute; answers go to the local log. */
+/** Post-run survey (TZ §8): ≤ 6 questions, ≤ 1 minute; answers go to the local log. */
 import { useState } from 'react';
 import { SURVEY } from '@fm/telemetry';
 import { t, type Lang } from '@fm/content';
@@ -9,6 +9,7 @@ export function Survey({ lang, meta, onDone }: { lang: Lang; meta: Record<string
   const set = (id: string, v: string | number) => setAns((a) => ({ ...a, [id]: v }));
   return (
     <div className="overlay survey">
+      <h2>📋 {t('survey', lang)}</h2>
       <div className="qs">
         {SURVEY.map((q) => (
           <div key={q.id} className="q">
@@ -43,6 +44,14 @@ export function Survey({ lang, meta, onDone }: { lang: Lang; meta: Record<string
         }}
       >
         {t('next', lang)} ▶
+      </button>
+      <button
+        onClick={() => {
+          track('survey', { ...meta, skipped: true, answers: ans });
+          onDone();
+        }}
+      >
+        {t('skip', lang)}
       </button>
     </div>
   );

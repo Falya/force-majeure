@@ -22,6 +22,8 @@ export interface Cell {
   ruin: Ruin | null;
   /** the building that stood here before it was destroyed this round (the council rebuilds it) */
   was: Kind | null;
+  /** placed by the player (the UI marks it — authorship) */
+  mine?: boolean;
 }
 
 export interface Board {

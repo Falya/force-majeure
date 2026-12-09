@@ -27,6 +27,7 @@ import { ActIcon, KindIcon } from './icons';
 import { buildSound, stepSound, totalSound, uiClick } from './audio';
 import { decision, track } from './tele';
 import { Survey } from './Survey';
+import { flag, setFlag } from './settings';
 
 const rules = DEFAULT_RULES;
 
@@ -222,7 +223,7 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
     setScrub(null);
     if (next.phase === 'won' || next.phase === 'lost') {
       track('run_end', { result: next.phase, round: next.round, rounds: next.rounds, best: best.current });
-      setEnded('survey');
+      setEnded(flag('surveyed') ? 'screen' : 'survey');
     }
   };
 
@@ -338,6 +339,7 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
             <span className="x">×</span>
             <span className="multv">{fmt(live ? live.mult : shown!.c.mult)}</span>
             {shown?.finished && !live && <span className="eq"> = {fmt(shown.c.score)}</span>}
+            {shown?.finished && !live && <span className="lens">🔍</span>}
           </div>
         )}
       </div>
@@ -409,6 +411,7 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
             selRow={selRow}
             onRow={onRow}
             onScrub={onScrub}
+            mine={new Set(shown.before.cells.flatMap((c, i) => (c.mine ? [i] : [])))}
           />
         )}
 
@@ -424,7 +427,7 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
         )}
       </div>
 
-      {ended === 'survey' && <Survey lang={lang} meta={{ seed, result: run.phase, round: run.round }} onDone={() => setEnded('screen')} />}
+      {ended === 'survey' && <Survey lang={lang} meta={{ seed, result: run.phase, round: run.round }} onDone={() => (setFlag('surveyed'), setEnded('screen'))} />}
       {ended === 'screen' && (
         <div className="overlay end">
           <h2>{run.phase === 'won' ? '🏘🎉' : '🏚🙏'}</h2>

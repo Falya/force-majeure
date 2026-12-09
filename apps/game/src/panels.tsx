@@ -102,7 +102,9 @@ export function Journal({
   selRow,
   onRow,
   onScrub,
+  mine,
 }: {
+  mine?: ReadonlySet<number>;
   c: Cascade;
   upto: number;
   lang: Lang;
@@ -143,7 +145,15 @@ export function Journal({
               <span className="jt">{r.t + 1}</span>
               <span className="jicons">
                 {r.t === 0 && <ActIcon act={c.act} size={22} />}
-                {reacts.map((e) => (e.b ? <KindIcon key={e.id} kind={e.b} size={22} /> : <span key={e.id}>💧</span>))}
+                {reacts.map((e) =>
+                  e.b ? (
+                    <span key={e.id} className={mine?.has(e.at) ? 'mine' : ''}>
+                      <KindIcon kind={e.b} size={22} />
+                    </span>
+                  ) : (
+                    <span key={e.id}>💧</span>
+                  ),
+                )}
                 {runs > 0 && <span className="jrun">🏃{runs}</span>}
                 {!reacts.length && !runs && r.t > 0 && <span className="jpass">· · ·</span>}
               </span>

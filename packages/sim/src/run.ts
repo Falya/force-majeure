@@ -144,8 +144,9 @@ function tutorialBoard(rules: Rules): Board {
  */
 export function rebuild(board: Board, rules: Rules = DEFAULT_RULES, endOfRound = true): Board {
   const cells = board.cells.map((c) => {
-    if (c.was) return { b: c.was, ruin: null, was: null };
-    return { b: c.b, ruin: endOfRound && c.ruin === 'pond' ? ('crater' as const) : c.ruin, was: null };
+    const mine = c.mine ? { mine: true } : {};
+    if (c.was) return { b: c.was, ruin: null, was: null, ...mine };
+    return { b: c.b, ruin: endOfRound && c.ruin === 'pond' ? ('crater' as const) : c.ruin, was: null, ...mine };
   });
   if (!endOfRound) return { cells, people: board.people.slice() };
   return homes({ cells, people: board.people }, rules);
@@ -208,7 +209,7 @@ export function applyAction(prev: RunState, rules: Rules, a: Action, opts: { fra
       const cells = s.board.cells.slice();
       const before = cells[a.target]!;
       s.placed.push({ round: s.round, kind, at: a.target, replaced: before.b });
-      cells[a.target] = { b: kind, ruin: null, was: null };
+      cells[a.target] = { b: kind, ruin: null, was: null, mine: true };
       const people = s.board.people.slice();
       people[a.target] = kind === 'house' ? rules.perHouse : 0;
       s.board = { cells, people };

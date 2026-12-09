@@ -139,6 +139,11 @@ export const BoardView = memo(function BoardView(p: BoardProps) {
             <rect x={x + 2} y={y + 2} width={S - 4} height={S - 4} rx={8} className={`plot ${c.b ? 'built' : ''}`} />
             {c.ruin && <RuinShape ruin={c.ruin} x={x} y={y} s={S} />}
             {c.b && <KindIcon kind={c.b} size={50} x={x + (S - 50) / 2} y={y + 6} />}
+            {c.mine && (c.b || c.was) && (
+              <text x={x + 8} y={y + 20} className="mine">
+                🔨
+              </text>
+            )}
             <People i={i} n={board.people[i]!} />
           </g>
         );
