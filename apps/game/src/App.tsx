@@ -1,7 +1,7 @@
 /** Shell: main menu, pause (Esc / corner button): resume, restart, volume, music, language, main menu; the ❓ help sheet. */
 import { useCallback, useEffect, useState } from 'react';
 import { t } from '@fm/content';
-import { flag, linkSeed, loadSettings, previewMode, randomSeed, saveSettings, setFlag, type Settings } from './settings';
+import { flag, linkSeed, loadSettings, randomSeed, saveSettings, setFlag, type Settings } from './settings';
 import { Game } from './Game';
 import { setAudioPaused, setMusic, setVolume, uiClick, unlockAudio } from './audio';
 import { Help } from './Help';
@@ -18,7 +18,6 @@ export function App() {
   const [tutorial, setTutorial] = useState(false);
   const [help, setHelp] = useState(false);
   const lang = st.lang;
-  const preview = previewMode();
 
   useEffect(() => {
     saveSettings(st);
@@ -28,7 +27,7 @@ export function App() {
   useEffect(() => {
     if (!sessionLogged) {
       sessionLogged = true;
-      track('session_start', { lang, preview: previewMode(), link: linkSeed(), ua: navigator.userAgent, w: innerWidth, h: innerHeight });
+      track('session_start', { lang, link: linkSeed(), ua: navigator.userAgent, w: innerWidth, h: innerHeight });
     }
     const end = () => track('session_end', {});
     addEventListener('pagehide', end);
@@ -99,7 +98,6 @@ export function App() {
           tutorial={tutorial}
           lang={lang}
           paused={paused || help}
-          preview={preview}
           onMenu={() => setSeed(null)}
           onAnother={() => start(randomSeed())}
         />

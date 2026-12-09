@@ -56,16 +56,6 @@ export function randomSeed(): string {
   return `r-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/**
- * Strike preview depth (TZ §4 A/B flag): `?preview=2` shows the first two cascade steps exactly and "…?" after;
- * `?preview=full` shows the whole cascade. Default: full (author asked for more information, 2026-12-09); VITE_PREVIEW=2 flips the build default.
- */
-export function previewMode(): '2' | 'full' {
-  const q = new URLSearchParams(location.search).get('preview');
-  if (q === '2' || q === 'full') return q;
-  return import.meta.env.VITE_PREVIEW === '2' ? '2' : 'full';
-}
-
 /** Coach tips already seen in this browser. */
 export function seenTips(): Set<string> {
   try {

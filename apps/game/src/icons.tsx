@@ -17,6 +17,16 @@ export const KIND_EMOJI: Record<Kind, string> = {
   bank: '🏦',
   windmill: '🌀',
   house: '🏠',
+  office: '🏢',
+  monument: '🗿',
+  firehouse: '🚒',
+  museum: '🏛️',
+  telecom: '📡',
+  barn: '🛖',
+  belfry: '🛎️',
+  pawnshop: '💍',
+  newsroom: '📰',
+  circus: '🎪',
 };
 export const ACT_EMOJI: Record<Act, string> = { bolt: '⚡', flood: '🌊', meteor: '☄️', tornado: '🌪️', spark: '🔥', quake: '〰' };
 

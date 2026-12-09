@@ -47,6 +47,9 @@ export function RuleDiagram({ kind }: { kind: Kind }) {
     case 'house':
       glyph = '👤👤👤';
       break;
+    default:
+      glyph = '★';
+      break;
   }
   return (
     <svg width={5 * C + 2} height={5 * C + 2} className="rule">
@@ -101,7 +104,6 @@ export function Journal({
   lang,
   selRow,
   onRow,
-  onScrub,
   mine,
 }: {
   mine?: ReadonlySet<number>;
@@ -110,7 +112,6 @@ export function Journal({
   lang: Lang;
   selRow: number | null;
   onRow: (t: number) => void;
-  onScrub: (t: number) => void;
 }) {
   const rows: { t: number; evs: CascadeEvent[] }[] = [];
   for (const e of c.events) {
@@ -123,15 +124,6 @@ export function Journal({
     <div className="journal">
       <div className="jcap">
         📜 {t('journal', lang)}
-        <span className="scrub">
-          <button onClick={() => onScrub(Math.max(0, upto - 1))} disabled={upto <= 0}>
-            ◀
-          </button>
-          <input type="range" min={0} max={Math.max(0, c.steps - 1)} value={upto} onChange={(e) => onScrub(Number(e.target.value))} />
-          <button onClick={() => onScrub(Math.min(c.steps - 1, upto + 1))} disabled={upto >= c.steps - 1}>
-            ▶
-          </button>
-        </span>
       </div>
       <div className="jrows">
         {rows.map((r) => {

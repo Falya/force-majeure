@@ -19,6 +19,24 @@ export const KIND_RULE: Record<Kind, L> = {
   bank: { ru: 'Множитель ×2. Чем позже в каскаде, тем лучше.', en: 'Multiplier ×2. The later in the cascade, the better.' },
   windmill: { ru: 'Поворачивает пришедший удар на 90° и шлёт дальше. Сам цел.', en: 'Turns the incoming hit 90° and sends it on. Survives.' },
   house: { ru: '3 жителя. Задели дом — бегут к еде или в храм.', en: '3 residents. Hit the house and they run to food or the temple.' },
+  office: { ru: 'Страховой случай платит $2 вместо $1.', en: 'Each claim pays $2 instead of $1.' },
+  monument: { ru: 'Неразрушим. Каждое попадание ×1,5, до трёх раз.', en: 'Indestructible. Each hit ×1.5, up to three times.' },
+  firehouse: { ru: 'После каскада поливает ближайшее здание — оно срабатывает.', en: 'After the cascade it hoses the nearest building, which fires.' },
+  museum: { ru: '+1× за каждое новое комбо забега, отдаёт при попадании.', en: '+1× per new combo this run, paid out when hit.' },
+  telecom: { ru: '📺 повторяют самое крупное событие, а не последнее.', en: '📺 repeat the biggest event, not the last one.' },
+  barn: { ru: 'Корова приземляется дважды: второй раз на 3 клетки дальше.', en: 'The cow lands twice, the second time 3 cells further.' },
+  belfry: { ru: '+1× за каждого жителя во всех храмах.', en: '+1× per resident in all temples.' },
+  pawnshop: { ru: '+2× за каждые $5 в кармане, до +12.', en: '+2× per $5 in your pocket, up to +12.' },
+  newsroom: { ru: 'Видны 3 верхние карты колоды. Сброс +1.', en: 'Shows the top 3 cards. +1 discard.' },
+  circus: { ru: 'Толпа из убежища бежит в следующее и задевает его, до 3 раз.', en: 'A crowd leaving a refuge runs into the next one and sets it off, up to 3 times.' },
+};
+
+/** Upgraded acts (decree "Upgrade"). */
+export const ACT_UP: Partial<Record<Act, L>> = {
+  bolt: { ru: 'три прыжка', en: 'three jumps' },
+  meteor: { ru: 'крест радиуса 2', en: 'cross of radius 2' },
+  spark: { ru: 'искра в две клетки', en: 'sparks two cells' },
+  tornado: { ru: 'путь 5 клеток', en: 'a 5-cell path' },
 };
 
 export const ACT_RULE: Record<Act, L> = {
@@ -31,13 +49,7 @@ export const ACT_RULE: Record<Act, L> = {
 };
 
 /** Deadpan council lines after each act and each round (humour from the system, TZ §5). */
-export const REBUILT: L[] = [
-  { ru: 'Горсовет постановил: отстроить заново', en: 'The council has voted: rebuild' },
-  { ru: 'Горсовет постановил: отстроить. В точности так же', en: 'The council has voted: rebuild. Exactly as it was' },
-  { ru: 'Горсовет: катастрофа признана плановой', en: 'The council: the disaster is declared scheduled' },
-  { ru: 'Горсовет постановил: ничего не менять', en: 'The council has voted: change nothing' },
-  { ru: 'Горсовет: единогласно. Отстроить', en: 'The council: unanimous. Rebuild' },
-];
+export const REBUILT: L[] = [{ ru: 'Горсовет постановил: отстроить заново', en: 'The council has voted: rebuild' }];
 
 export function minutes(lang: Lang, destroyed: number, ran: number, score: number): string {
   return lang === 'ru'
@@ -65,6 +77,16 @@ const REACT_VERB: Record<Kind, L> = {
   bank: { ru: 'сыплет монетами', en: 'spills its coins' },
   windmill: { ru: 'развернул удар', en: 'turned the hit' },
   house: { ru: 'задеты', en: 'are hit' },
+  office: { ru: 'оформляет случай', en: 'files a claim' },
+  monument: { ru: 'стоит', en: 'stands' },
+  firehouse: { ru: 'выехала', en: 'rolls out' },
+  museum: { ru: 'открыл фонды', en: 'opens its vaults' },
+  telecom: { ru: 'в эфире', en: 'is on air' },
+  barn: { ru: 'мычит', en: 'moos' },
+  belfry: { ru: 'звонит', en: 'rings' },
+  pawnshop: { ru: 'выдаёт залог', en: 'pays out' },
+  newsroom: { ru: 'верстает', en: 'goes to print' },
+  circus: { ru: 'даёт представление', en: 'puts on a show' },
 };
 
 /** A caption for one event (null for events not worth a line). `name` resolves building names. */
@@ -99,38 +121,29 @@ export function caption(e: CascadeEvent, lang: Lang, name: (k: Kind) => string, 
 
 /** Tutorial / first-time coach tips, shown once each (the first run shows all of them in order). */
 export const TIPS = {
-  strike1: { ru: 'Это твой городок. Ударь молнией в склад 🎆 — он мигает.', en: 'This is your town. Strike the blinking 🎆 depot with lightning.' },
-  watch: { ru: 'Смотри: огонь идёт по рощам, жители бегут в храм 🔔. Держи кнопку мыши — быстрее.', en: 'Watch: fire runs along the groves, residents run to the temple 🔔. Hold the mouse to speed up.' },
-  score: {
-    ru: 'Очки = фишки × множитель. Храм дал множитель за каждого жителя внутри. Нажми на итог 🔍 — увидишь, откуда он.',
-    en: 'Score = chips × multiplier. The temple added one per resident inside. Click the total 🔍 to see where it came from.',
-  },
-  quota: { ru: 'Каждый раунд нужно набрать квоту молитв 🙏 — полоска сверху. Не набрал — забег окончен.', en: 'Each round you must reach the prayer quota 🙏 (top bar). Miss it and the run ends.' },
-  council: { ru: 'Горсовет отстраивает город. Выбери одно здание из трёх — на табличке видно, что оно делает.', en: 'The council rebuilds. Pick one of three buildings: each placard shows what it does.' },
-  arrows: {
-    ru: 'Наведи на клетку: оранжевые стрелки — кого здание заденет, синие — кто заденет его, пунктир — куда побегут жители.',
-    en: 'Hover a cell: orange arrows show what it will hit, blue what will hit it, dotted where residents run.',
-  },
-  build2: { ru: 'Ставь здания цепочкой, чтобы один удар прошёл через весь город. Твои здания помечены 🔨.', en: 'Chain your buildings so one strike runs through the town. Yours are marked 🔨.' },
-  strike2: { ru: 'Два удара за раунд. Выбери акт и наведи на клетку — увидишь первые шаги каскада, дальше «…?».', en: 'Two strikes per round. Pick an act and hover a cell to see the first steps; "…?" means it goes on.' },
-  between: { ru: 'Город отстроен, но жители остались там, куда убежали. Полный храм — отличная цель для второго удара.', en: 'The town is rebuilt, but residents stay where they ran. A packed temple is a great second target.' },
-  help: { ru: 'Все здания и акты — по кнопке ❓ вверху.', en: 'All buildings and acts: the ❓ button at the top.' },
+  strike1: { ru: 'Ударь молнией в склад 🎆 — он мигает.', en: 'Strike the blinking 🎆 depot with lightning.' },
+  fair: { ru: 'Твоё снесли — тебе платят. Чем больше твоих 🔨 рухнет, тем больше $.', en: 'They wrecked yours, you get paid. The more of your 🔨 fall, the more $.' },
+  build: { ru: 'Наведи здание на клетку — увидишь, сколько даст каждый акт.', en: 'Hover a building over a cell to see what each act would score.' },
 } satisfies Record<string, L>;
 export type TipId = keyof typeof TIPS;
 
 export const HELP = {
   title: { ru: 'Как это работает', en: 'How it works' },
   loop: {
-    ru: 'Раунд: горсовет строит 3 здания → ты бьёшь 2 актами божьими → каскад → очки против квоты. 3 сезона по 3 раунда.',
-    en: 'A round: the council builds 3 buildings → you strike with 2 acts of God → the cascade → score against the quota. 3 seasons of 3 rounds.',
+    ru: 'Раунд: ярмарка → 2 удара и 1 предвестник → очки против квоты → выплата. Каждый третий раунд — постановление. 3 сезона по 3 раунда.',
+    en: 'A round: the fair → 2 strikes and 1 omen → score vs the quota → payout. Every third round has an ordinance. 3 seasons of 3 rounds.',
+  },
+  money: {
+    ru: 'Деньги: твоё 🔨 снесли — страховка $1; квота $3; сверх квоты до $4; $1 за каждые $5 в кармане.',
+    en: 'Money: one of your 🔨 wrecked pays $1; quota $3; overkill up to $4; $1 per $5 in your pocket.',
   },
   score: {
     ru: 'Очки = фишки (синие) × множитель (красный). Каждое здание срабатывает за каскад один раз. Жители не гибнут — бегут и молятся.',
     en: 'Score = chips (blue) × multiplier (red). Each building fires once per cascade. Residents never die: they run and pray.',
   },
   arrows: {
-    ru: 'Стрелки при стройке: → кого здание заденет, ← кто заденет его, пунктир — куда побегут жители. 🔨 — твои здания.',
-    en: 'Arrows while building: → what it will hit, ← what will hit it, dotted: where residents run. 🔨 marks your buildings.',
+    ru: 'Стрелки при стройке: → кого заденет, ← кто заденет его. Золотая рамка — особое здание, нужен свободный участок.',
+    en: 'Arrows while building: → what it hits, ← what hits it. Gold frame: a special building, needs a free plot.',
   },
   buildings: { ru: 'Здания', en: 'Buildings' },
   acts: { ru: 'Акты божьи', en: 'Acts of God' },
@@ -139,5 +152,5 @@ export const HELP = {
 } satisfies Record<string, L>;
 
 export function allHelpText(lang: Lang): string[] {
-  return [KIND_RULE, ACT_RULE, RUIN_RULE, REACT_VERB, TIPS, HELP, { ...REBUILT }].flatMap((m) => Object.values(m as Record<string, L>).map((v) => v[lang]));
+  return [KIND_RULE, ACT_RULE, ACT_UP as Record<string, L>, RUIN_RULE, REACT_VERB, TIPS, HELP, { ...REBUILT }].flatMap((m) => Object.values(m as Record<string, L>).map((v) => v[lang]));
 }

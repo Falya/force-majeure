@@ -15,6 +15,7 @@ export function Help({ lang, onClose }: { lang: Lang; onClose: () => void }) {
         <p>
           <span className="chips">■</span> × <span className="multv">■</span> — {HELP.score[lang]}
         </p>
+        <p>{HELP.money[lang]}</p>
         <p>{HELP.arrows[lang]}</p>
         <h3>{HELP.buildings[lang]}</h3>
         <div className="hgrid">
@@ -52,6 +53,7 @@ export function Help({ lang, onClose }: { lang: Lang; onClose: () => void }) {
             </div>
           ))}
         </div>
+        <p className="credits">Music: instrument samples — Fluid R3 GM SoundFont by Frank Wen, CC BY 3.0, via gleitz/midi-js-soundfonts; arranged for the prototype.</p>
         <button className="primary big" onClick={onClose}>
           {HELP.close[lang]}
         </button>

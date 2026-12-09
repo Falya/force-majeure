@@ -1,41 +1,111 @@
 /**
- * One run on screen (TZ §3.3, §4): council builds with link preview → acts with strike preview → the cascade
- * played step by step from resolve() events → score against the quota → next round / end.
- * The UI only plays what the sim returns; every number on screen comes from the events.
+ * One run on screen (iteration 2): the fair (free build, shop, decrees, delta preview) → strikes with the full preview,
+ * "NOT HERE" signs, one omen and a discard → the cascade with juice (numbers from cells, rising tempo and pitch, the main link
+ * in slow motion) → silence, count-up, one finisher, the council's stamp → payout and Channel 7 news → the next fair.
+ * The UI only plays what the sim returns; every number on screen comes from resolve() events.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_RULES,
+  FAMILIES5,
   actFootprint,
   applyAction,
+  canPlaceKind,
+  canPlayAct,
+  canStrikeAt,
+  contributions,
+  ctxFor,
+  isOmen,
+  isSpecial,
+  leadingComplaint,
   links,
   newRun,
+  payoutFor,
   reach,
+  rebuild,
   resolve,
   rounds,
+  strikeTargets,
   type Act,
   type Board,
   type Cascade,
   type CascadeEvent,
+  type ComboId,
+  type Contribution,
   type Kind,
   type RunState,
 } from '@fm/sim';
-import { ACT_NAME, ACT_RULE, AFTER_CASCADE_MS, HOLD_SPEEDUP, KIND_NAME, KIND_RULE, REBUILD_MS, REBUILT, RUIN_RULE, TIPS, caption, minutes, stepMs, t, type Lang, type TipId } from '@fm/content';
-import { BoardView, HIT_COLOR, type LinkOverlay, type StrikeOverlay } from './Board';
-import { Hand, Journal, Placards, chainOf, totalChain } from './panels';
+import {
+  ACT_NAME,
+  ACT_RULE,
+  ACT_UP,
+  BOSS_NAME,
+  BOSS_RULE,
+  COMBO_NAME,
+  COUNT_MS,
+  FINISHER_MS,
+  HOLD_SPEEDUP,
+  KIND_NAME,
+  KIND_RULE,
+  NEWS_MS,
+  REBUILD_MS,
+  REBUILT,
+  RUIN_RULE,
+  SILENCE_MS,
+  TIPS,
+  caption,
+  finisherFor,
+  hysteria,
+  stampFor,
+  stepDurations,
+  t,
+  type Finisher,
+  type Lang,
+  type TipId,
+} from '@fm/content';
+import { BoardView, HIT_COLOR, fmtX, type LinkOverlay, type StrikeOverlay } from './Board';
+import { Journal, chainOf, totalChain } from './panels';
 import { ActIcon, KindIcon } from './icons';
-import { buildSound, duckMusic, stepSound, totalSound, uiClick } from './audio';
+import {
+  buildSound,
+  coinSound,
+  cutMusic,
+  duckMusic,
+  musicAccent,
+  setMusicMood,
+  stampSound,
+  stepNote,
+  stepSound,
+  tickSound,
+  totalSound,
+  tromboneSound,
+  uiClick,
+  xSound,
+} from './audio';
 import { decision, track } from './tele';
 import { Survey } from './Survey';
 import { flag, seenTips, setFlag, markTip } from './settings';
+import { FairPanel, type FairSel } from './Fair';
+import { bestByAct, bestCell, buildDelta, type ActBest } from './preview';
+import { News, Postcard, actGlyph, glyphOf, savePng, type NewsItem } from './News';
 
 const rules = DEFAULT_RULES;
+
+type After = 'silence' | 'count' | 'finish' | 'done';
 
 interface Play {
   c: Cascade;
   before: Board;
   step: number;
   finished: boolean;
+  durs: number[];
+  /** step of the main link (-1 = none) */
+  mainStep: number;
+  after: After;
+  /** 0..1 of the count-up */
+  count: number;
+  finisher: Finisher;
+  quiet: boolean;
 }
 
 export interface GameProps {
@@ -43,258 +113,388 @@ export interface GameProps {
   tutorial: boolean;
   lang: Lang;
   paused: boolean;
-  preview: '2' | 'full';
   onMenu: () => void;
   onAnother: () => void;
 }
 
-/** Cells where the cascade continues beyond the preview (shown as "…?"). */
-function frontier(c: Cascade, n: number): number[] {
-  const out = new Set<number>();
-  for (const e of c.events) {
-    if (e.t < n) continue;
-    let id = e.cause;
-    while (id >= 0 && c.events[id]!.t >= n) id = c.events[id]!.cause;
-    if (id >= 0) out.add(c.events[id]!.at);
-  }
-  return [...out];
+const fmt = (n: number) => Math.round(n).toLocaleString('ru-RU');
+const FAMILY_ICON: Record<string, string> = { fire: '🔥', crowd: '🙏', money: '💰', herd: '🦓', sky: '⚡' };
+
+function strikeColor(act: Act): string {
+  return HIT_COLOR[act === 'flood' ? 'water' : act === 'spark' ? 'fire' : act === 'tornado' ? 'wind' : act === 'quake' ? 'shake' : 'strike'];
 }
 
-const fmt = (n: number) => n.toLocaleString('ru-RU');
+/** Headline of a cascade: what set off the main link → the main link. */
+function headline(c: Cascade): { from: string; to: string; at: number; t: number } {
+  const m = c.main >= 0 ? c.events[c.main]! : c.events[c.events.length - 1];
+  if (!m) return { from: actGlyph(c.act), to: actGlyph(c.act), at: c.target, t: 0 };
+  const cause = m.cause >= 0 ? c.events[m.cause]! : null;
+  const from = cause?.b ? glyphOf(cause.b) : cause?.type === 'bow' ? '🐄' : actGlyph(c.act);
+  const to = m.type === 'bow' ? '🐄' : m.b ? glyphOf(m.b) : actGlyph(c.act);
+  return { from, to, at: m.at, t: m.t };
+}
 
-export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother }: GameProps) {
+export function Game({ seed, tutorial, lang, paused, onMenu, onAnother }: GameProps) {
   const [run, setRun] = useState<RunState>(() => newRun(seed, rules, { tutorial }));
   const [play, setPlay] = useState<Play | null>(null);
   const [last, setLast] = useState<Play | null>(null);
-  const [scrub, setScrub] = useState<number | null>(null);
   const [chain, setChain] = useState<CascadeEvent[] | null>(null);
   const [selRow, setSelRow] = useState<number | null>(null);
   const [selCard, setSelCard] = useState(0);
-  const [selOffer, setSelOffer] = useState(0);
+  const [discardSel, setDiscardSel] = useState<number[] | null>(null);
+  const [fairSel, setFairSel] = useState<FairSel>(null);
+  const [burnSlot, setBurnSlot] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   const [pinned, setPinned] = useState<number | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const [holding, setHolding] = useState(false);
   const [ended, setEnded] = useState<'survey' | 'screen' | null>(null);
-  const journalOpened = useRef(false);
-  /** a press that started during a cascade (hold to speed up) must not commit on release */
-  const holdStarted = useRef(false);
+  const [plaque, setPlaque] = useState<{ id: ComboId; k: number } | null>(null);
+  const [news, setNews] = useState<NewsItem | null>(null);
+  const [postcards, setPostcards] = useState<NewsItem[]>([]);
+  const [whatsUp, setWhatsUp] = useState(false);
+  const [breakdown, setBreakdown] = useState<Contribution[] | null>(null);
   const [tipsSeen, setTipsSeen] = useState<Set<string>>(() => (tutorial ? new Set() : seenTips()));
-  const [cascades, setCascades] = useState(0);
   const best = useRef<{ score: number; act: Act; chain: Kind[]; chips: number; mult: number } | null>(null);
-
+  const press = useRef<{ t: number; timer: ReturnType<typeof setTimeout> | null } | null>(null);
+  const fairT0 = useRef(0);
   const started = useRef(false);
-  const roundStats = useRef({ destroyed: 0, ran: 0, acts: 0 });
+  const oneSign = useRef(flag('runDone'));
+  const roundBest = useRef<{ c: Cascade; before: Board; ctx: ReturnType<typeof ctxFor> } | null>(null);
+
   useEffect(() => {
     // StrictMode (dev) runs effects twice; log the run once
     if (started.current) return;
     started.current = true;
-    track('run_start', { seed, tutorial, preview });
+    track('run_start', { seed, tutorial });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ---- cascade playback ----
+  const playing = !!play && !play.finished;
+
+  // ---- music: calm / boss; the cascade theme while a cascade plays ----
+  useEffect(() => {
+    setMusicMood(playing ? 'cascade' : run.boss ? 'boss' : 'calm');
+    duckMusic(playing);
+    return () => duckMusic(false);
+  }, [playing, run.boss]);
+
+  // ---- cascade playback (variable step lengths, main link in slow motion) ----
   useEffect(() => {
     if (!play || paused || play.finished) return;
-    const ms = play.step < 0 ? 150 : stepMs(play.c.steps) / (holding ? HOLD_SPEEDUP : 1);
+    const ms = play.step < 0 ? 110 : play.durs[play.step]! / (holding ? HOLD_SPEEDUP : 1);
     const id = setTimeout(() => {
       const nextStep = play.step + 1;
       if (nextStep >= Math.max(1, play.c.steps)) {
-        setPlay({ ...play, finished: true });
-        totalSound(play.c.score >= run.quota / 2);
+        cutMusic(false);
+        setPlay({ ...play, finished: true, after: 'silence' });
         return;
       }
       const evs = play.c.events.filter((e) => e.t === nextStep);
+      stepNote(nextStep);
       stepSound({
         blast: evs.some((e) => e.type === 'react' && (e.hit === 'blast' || e.hit === 'strike')) || evs.some((e) => e.type === 'scorch'),
         fire: evs.some((e) => e.hit === 'fire' && e.type === 'react'),
-        water: evs.some((e) => e.hit === 'water'),
+        water: evs.some((e) => e.hit === 'water' || e.hit === 'hose'),
         herd: evs.some((e) => e.hit === 'herd' || e.hit === 'wind'),
-        mult: evs.reduce((s, e) => s + e.multAdd + (e.multX > 1 ? 4 : 0), 0),
+        mult: evs.reduce((s, e) => s + e.multAdd, 0),
         step: nextStep,
       });
+      if (evs.some((e) => e.multX > 1)) xSound();
+      const pay = evs.reduce((s, e) => s + (e.pay ?? 0), 0);
+      if (pay) coinSound(pay);
+      // the beat before the main link: the music drops out
+      if (nextStep === play.mainStep - 1) cutMusic(true);
+      if (nextStep === play.mainStep) cutMusic(false);
+      const combo = play.c.combos.find((k) => play.c.events[k.at]!.t === nextStep);
+      if (combo) {
+        setPlaque({ id: combo.id, k: Date.now() });
+        musicAccent();
+      }
       setPlay({ ...play, step: nextStep });
     }, ms);
     return () => clearTimeout(id);
-  }, [play, paused, holding, run.quota]);
+  }, [play, paused, holding]);
 
-  // after the total: the council rebuilds (more acts this round) or the round result waits for the player
+  // ---- the end of a cascade: silence → count-up → finisher + stamp → rebuild / round result ----
   useEffect(() => {
-    if (!play?.finished || paused) return;
-    const id = setTimeout(() => {
-      setLast(play);
-      if (run.phase === 'strike') {
-        setBanner(REBUILT[roundStats.current.acts % REBUILT.length]![lang]);
-        buildSound();
-        setTimeout(() => setBanner(null), REBUILD_MS);
-        setPlay(null);
-        setScrub(null);
-        setChain(null);
-        setSelRow(null);
+    if (!play?.finished || paused || play.after === 'done') return;
+    if (play.after === 'silence') {
+      const id = setTimeout(() => setPlay({ ...play, after: 'count', count: 0 }), SILENCE_MS / (holding ? HOLD_SPEEDUP : 1));
+      return () => clearTimeout(id);
+    }
+    if (play.after === 'count') {
+      // accelerating ticks: 10 ticks over ≤ 1.5 s
+      const k = Math.round(play.count * 10);
+      if (k >= 10) {
+        totalSound(play.c.score >= run.quota / 2);
+        if (play.quiet) tromboneSound();
+        setPlay({ ...play, after: 'finish', count: 1 });
+        return;
       }
-    }, AFTER_CASCADE_MS);
-    return () => clearTimeout(id);
-  }, [play, paused, run.phase, lang]);
+      const ms = ((COUNT_MS / 10) * (1.6 - k / 10)) / (holding ? HOLD_SPEEDUP : 1);
+      const id = setTimeout(() => {
+        tickSound(k);
+        setPlay({ ...play, count: (k + 1) / 10 });
+      }, ms);
+      return () => clearTimeout(id);
+    }
+    if (play.after === 'finish') {
+      stampSound();
+      const id = setTimeout(() => {
+        setPlay({ ...play, after: 'done' });
+        setLast(play);
+        if (run.phase === 'strike') {
+          setBanner(REBUILT[0]![lang]);
+          buildSound();
+          setTimeout(() => setBanner(null), REBUILD_MS);
+          setPlay(null);
+          setChain(null);
+          setSelRow(null);
+        } else if (run.phase === 'score' && run.roundScore >= run.quota && roundBest.current) {
+          // Channel 7 news for the round (3 s)
+          const rb = roundBest.current;
+          const h = headline(rb.c);
+          const contrib = contributions(rb.before, rb.c, rules, rb.ctx, 16);
+          const mineC = contrib.find((x) => x.mine && x.delta > 0);
+          const placed = mineC ? [...run.placed].reverse().find((p) => p.at === mineC.at && p.kind === mineC.kind) : undefined;
+          const item: NewsItem = {
+            round: run.round,
+            seed: run.seed,
+            score: run.roundScore,
+            quota: run.quota,
+            act: rb.c.act,
+            from: h.from,
+            to: h.to,
+            mult: rb.c.mult,
+            combo: rb.c.combos[0]?.id ?? null,
+            mine: mineC ? { kind: mineC.kind, round: placed?.round ?? run.round } : null,
+            frame: rb.before,
+            at: h.at,
+          };
+          setNews(item);
+          setPostcards((xs) => [...xs, item]);
+          track('news', { round: run.round, combo: item.combo, mine: !!item.mine, from: item.from, to: item.to });
+        }
+      }, FINISHER_MS / (holding ? HOLD_SPEEDUP : 1));
+      return () => clearTimeout(id);
+    }
+  }, [play, paused, holding, run.phase, run.quota, run.roundScore, run.round, run.placed, run.seed, lang]);
 
-  const playing = !!play && !play.finished;
+  // the news closes itself after 3 s
   useEffect(() => {
-    duckMusic(playing);
-    return () => duckMusic(false);
-  }, [playing]);
+    if (!news || paused) return;
+    const id = setTimeout(() => setNews(null), NEWS_MS);
+    return () => clearTimeout(id);
+  }, [news, paused]);
 
-  // hold (pointer or Space) to speed up
+  // hold Space to speed up
   useEffect(() => {
     const down = (e: KeyboardEvent) => e.code === 'Space' && setHolding(true);
     const up = (e: KeyboardEvent) => e.code === 'Space' && setHolding(false);
-    const pu = () => setHolding(false);
     addEventListener('keydown', down);
     addEventListener('keyup', up);
-    addEventListener('pointerup', pu);
     return () => {
       removeEventListener('keydown', down);
       removeEventListener('keyup', up);
-      removeEventListener('pointerup', pu);
     };
   }, []);
 
-  const busy = !!play && !(play.finished && run.phase === 'score');
-  const roundOver = run.phase === 'score' && !!play?.finished;
+  const busy = !!play && play.after !== 'done';
+  const roundOver = run.phase === 'score' && (!play || play.after === 'done');
   const act = run.hand[selCard] ?? run.hand[0];
-  const canStrike = run.phase === 'strike' && !play && !!act;
-  const canBuild = run.phase === 'build' && !play;
+  const canStrike = run.phase === 'strike' && !play && !!act && canPlayAct(run, act) && discardSel === null;
+  const fairSelKind: Kind | undefined = run.phase === 'fair' && run.fair && fairSel ? (fairSel.src === 'free' ? run.fair.free[fairSel.i] : run.fair.shop[fairSel.i]?.kind) : undefined;
+  const canBuild = run.phase === 'fair' && !!fairSelKind;
   const pvCell = pinned ?? hover;
-  const actsTotal = run.tutorial && run.round === 0 ? 1 : rules.actsPerRound;
+  const ctx = useMemo(() => ctxFor(run, rules), [run]);
 
-  // ---- previews ----
+  // ---- strike preview (always the full cascade) ----
   const strikePv = useMemo(() => {
-    if (!canStrike || pvCell === null || !act || scrub !== null) return null;
-    const c = resolve(run.board, act, pvCell, rules);
-    const n = preview === 'full' ? Infinity : 2;
-    const events = c.events.filter((e) => e.t < n);
-    const lastEv = events[events.length - 1];
-    const overlay: StrikeOverlay = {
-      footprint: actFootprint(act, pvCell),
-      color: HIT_COLOR[act === 'flood' ? 'water' : act === 'spark' ? 'fire' : act === 'tornado' ? 'wind' : act === 'quake' ? 'shake' : 'strike'],
-      events,
-      frontier: preview === 'full' ? [] : frontier(c, 2),
-    };
-    return { overlay, chips: lastEv?.totalChips ?? 0, mult: lastEv?.totalMult ?? 1, more: c.steps > n, full: c.score };
-  }, [canStrike, pvCell, act, run.board, preview, scrub]);
+    if (!canStrike || pvCell === null || !act || !canStrikeAt(run, pvCell)) return null;
+    const c = resolve(run.board, act, pvCell, rules, {}, ctx);
+    const overlay: StrikeOverlay = { footprint: actFootprint(act, pvCell, { up: run.up.includes(act), short: run.boss === 'herd' }), color: strikeColor(act), events: isOmen(act) ? [] : c.events, frontier: [] };
+    return { overlay, c, after: isOmen(act) ? rebuild(c.board, rules, false) : null };
+  }, [canStrike, pvCell, act, run, ctx]);
 
+  // ---- "NOT HERE" signs: the best cells for the selected act (from resolve, so they never lie) ----
+  const signs = useMemo(() => {
+    if (!canStrike || !act) return [];
+    return strikeTargets(act)
+      .filter((tt) => canStrikeAt(run, tt))
+      .map((tt) => ({ tt, v: resolve(run.board, act, tt, rules, {}, ctx).score }))
+      .sort((a, b) => b.v - a.v || a.tt - b.tt)
+      .slice(0, oneSign.current ? 1 : 3)
+      .map((x) => x.tt);
+  }, [canStrike, act, run, ctx]);
+
+  // ---- build preview: links + delta for every act in hand + the best cell ----
+  const before = useMemo(() => (run.phase === 'fair' ? bestByAct(run, rules, run.board, ctx) : null), [run, ctx]);
+  const bestAt = useMemo(() => (canBuild && fairSelKind ? bestCell(run, rules, fairSelKind) : null), [canBuild, fairSelKind, run]);
+  const delta = useMemo((): ActBest[] | null => {
+    if (!canBuild || !fairSelKind || pvCell === null || !before || !canPlaceKind(run, fairSelKind, pvCell)) return null;
+    const t0 = performance.now();
+    const d = buildDelta(run, rules, fairSelKind, pvCell, before);
+    const ms = performance.now() - t0;
+    if (ms > 30) track('slow_delta', { ms: Math.round(ms) });
+    return d;
+  }, [canBuild, fairSelKind, pvCell, before, run]);
   const linkPv = useMemo((): LinkOverlay | null => {
-    if (!canBuild || pvCell === null) return null;
-    const kind = run.offers[selOffer];
-    if (!kind) return null;
-    const l = links(run.board, kind, pvCell, rules);
+    if (!canBuild || !fairSelKind || pvCell === null) return null;
+    const l = links(run.board, fairSelKind, pvCell, rules);
     const cells = run.board.cells.slice();
-    cells[pvCell] = { b: kind, ruin: null, was: null };
-    const r = reach({ cells, people: run.board.people }, kind, pvCell, rules);
-    return { at: pvCell, kind, reach: r, ...l };
-  }, [canBuild, pvCell, run.offers, selOffer, run.board]);
+    cells[pvCell] = { b: fairSelKind, ruin: null, was: null };
+    const r = reach({ cells, people: run.board.people }, fairSelKind, pvCell, rules);
+    return { at: pvCell, kind: fairSelKind, reach: r, ...l };
+  }, [canBuild, fairSelKind, pvCell, run.board]);
+
+  // ---- tips: at most three with "Got it" in the first run ----
+  const tipOrder: [TipId, boolean][] = [
+    ['strike1', run.tutorial && run.round === 0 && canStrike],
+    ['fair', run.phase === 'fair' && !fairSel],
+    ['build', canBuild],
+  ];
+  const tip = !busy ? (tipOrder.find(([id, when]) => when && !tipsSeen.has(id))?.[0] ?? null) : null;
+  const closeTip = (id: TipId) => {
+    markTip(id);
+    setTipsSeen((x) => new Set(x).add(id));
+    track('tip', { id });
+  };
 
   // ---- actions ----
   const strike = useCallback(
     (target: number) => {
       const a = run.hand[selCard];
       if (!a) return;
+      const ctx0 = ctxFor(run, rules);
       const next = applyAction(run, rules, { type: 'strike', card: selCard, target }, { frames: true });
       const c = next.last!;
-      decision('strike', { round: run.round, act: a, target, score: c.score, steps: c.steps, events: c.events.length, preview });
-      track('cascade', { round: run.round, act: a, steps: c.steps, scoringSteps: c.scoringSteps, chips: c.chips, mult: c.mult, score: c.score });
+      decision('strike', { round: run.round, act: a, target, score: c.score, steps: c.steps, events: c.events.length, money: c.money, combos: c.combos.map((x) => x.id), boss: run.boss, omen: isOmen(a) });
+      track('cascade', { round: run.round, act: a, steps: c.steps, scoringSteps: c.scoringSteps, chips: c.chips, mult: c.mult, score: c.score, money: c.money, combos: c.combos.map((x) => x.id) });
       if (!best.current || c.score > best.current.score)
         best.current = { score: c.score, act: a, chips: c.chips, mult: c.mult, chain: c.events.filter((e) => e.type === 'react' && e.b).map((e) => e.b!) };
-      setPlay({ c, before: run.board, step: -1, finished: false });
-      setCascades((n) => n + 1);
-      roundStats.current.acts++;
-      roundStats.current.destroyed += c.events.filter((e) => e.type === 'react' && e.ruin).length;
-      roundStats.current.ran += c.events.filter((e) => e.type === 'flee').reduce((n, e) => n + (e.n ?? 0), 0);
+      if (!roundBest.current || roundBest.current.c.score < c.score || run.strikeNo === 0) {
+        if (run.strikeNo === 0 || !roundBest.current || roundBest.current.c.score < c.score) roundBest.current = { c, before: run.board, ctx: ctx0 };
+      }
+      const mainStep = c.main >= 0 ? c.events[c.main]!.t : -1;
+      setPlay({ c, before: run.board, step: -1, finished: false, durs: stepDurations(c.steps, mainStep), mainStep, after: 'silence', count: 0, finisher: finisherFor(c), quiet: c.scoringSteps <= 2 });
+      setBreakdown(contributions(run.board, c, rules, ctx0, 16).slice(0, 3));
       setRun(next);
       setSelCard(0);
       setPinned(null);
       setHover(null);
       setChain(null);
-      setScrub(null);
       setSelRow(null);
-      journalOpened.current = false;
     },
-    [run, selCard, preview],
+    [run, selCard],
   );
 
-  const place = useCallback(
+  const placeAt = useCallback(
     (target: number) => {
-      const kind = run.offers[selOffer];
-      if (!kind) return;
-      const next = applyAction(run, rules, { type: 'place', offer: selOffer, target });
-      const l = links(run.board, kind, target, rules);
-      decision('place', { round: run.round, kind, target, offers: run.offers, replaced: run.board.cells[target]!.b, linksOut: l.out.length, linksIn: l.in.length, crowd: l.crowd.length });
+      if (!fairSel || !run.fair || !fairSelKind) return;
+      if (!canPlaceKind(run, fairSelKind, target)) return;
+      const a = fairSel.src === 'free' ? ({ type: 'free', offer: fairSel.i, target } as const) : ({ type: 'buy', slot: fairSel.i, target } as const);
+      const price = fairSel.src === 'free' ? 0 : run.fair.shop[fairSel.i]!.price;
+      const next = applyAction(run, rules, a);
+      const l = links(run.board, fairSelKind, target, rules);
+      decision(fairSel.src === 'free' ? 'place' : 'buy', {
+        round: run.round,
+        kind: fairSelKind,
+        price,
+        target,
+        best: bestAt,
+        special: isSpecial(fairSelKind),
+        replaced: run.board.cells[target]!.b,
+        money: next.money,
+        linksOut: l.out.length,
+        linksIn: l.in.length,
+        delta: delta?.map((d) => [d.act, d.before, d.after]),
+      });
       buildSound();
+      if (price) coinSound(1);
       setRun(next);
-      setSelOffer(0);
+      setFairSel(null);
       setPinned(null);
-      setLast(null);
     },
-    [run, selOffer],
+    [run, fairSel, fairSelKind, bestAt, delta],
   );
 
-  const toCouncil = () => {
+  const toFair = () => {
     uiClick();
+    const p = run.roundScore >= run.quota ? payoutFor(run, rules) : null;
     const next = applyAction(run, rules, { type: 'next' });
-    roundStats.current = { destroyed: 0, ran: 0, acts: roundStats.current.acts };
-    decision('round_next', { round: run.round, score: run.roundScore, quota: run.quota });
+    decision('round_end', { round: run.round, score: run.roundScore, quota: run.quota, boss: run.boss, payout: p, money: next.money, hysteria: hysteria(run.roundScore, run.quota) });
+    if (p) coinSound(3);
+    roundBest.current = null;
     setRun(next);
     setPlay(null);
     setLast(null);
     setChain(null);
-    setScrub(null);
+    setNews(null);
+    setBreakdown(null);
+    setFairSel(null);
+    fairT0.current = Date.now();
+    if (next.phase === 'fair') track('fair_open', { round: next.round, money: next.money, boss: next.boss, shop: next.fair!.shop.map((x) => x.kind), decrees: next.fair!.decrees.map((d) => d.type) });
     if (next.phase === 'won' || next.phase === 'lost') {
-      track('run_end', { result: next.phase, round: next.round, rounds: next.rounds, best: best.current });
+      setFlag('runDone');
+      track('run_end', { result: next.phase, round: next.round, rounds: next.rounds, best: best.current, money: next.money, income: next.income, combos: next.combosSeen, purchases: next.placed.filter((x) => x.price > 0).length, rerolls: next.rerollsTotal, discards: next.discardsUsed, decrees: next.decreesUsed.length, plots: next.plotsBought });
       setEnded(flag('surveyed') ? 'screen' : 'survey');
     }
   };
 
+  const fairAct = (a: Parameters<typeof applyAction>[2], name: string, extra: Record<string, unknown> = {}) => {
+    uiClick();
+    const next = applyAction(run, rules, a);
+    decision(name, { round: run.round, money: next.money, ...extra });
+    if (name !== 'fair_leave') coinSound(1);
+    setRun(next);
+  };
+  const leaveFair = () => {
+    track('fair_time', { round: run.round, ms: Date.now() - fairT0.current, money: run.money });
+    fairAct({ type: 'leave' }, 'fair_leave', { ms: Date.now() - fairT0.current });
+    setFairSel(null);
+    setBurnSlot(null);
+  };
+
+  const discard = () => {
+    if (!discardSel) return;
+    if (discardSel.length) {
+      const next = applyAction(run, rules, { type: 'discard', cards: discardSel });
+      decision('discard', { round: run.round, cards: discardSel.map((i) => run.hand[i]), hand: next.hand });
+      setRun(next);
+    }
+    setDiscardSel(null);
+    setSelCard(0);
+  };
+
+  const skip = () => {
+    if (!play || play.finished) return;
+    track('cascade_skip', { round: run.round, at: play.step, steps: play.c.steps });
+    cutMusic(false);
+    setPlay({ ...play, step: Math.max(0, play.c.steps - 1), finished: true, after: 'silence' });
+  };
+
   const onCell = (i: number, pointer: string) => {
-    if (holdStarted.current) {
-      holdStarted.current = false;
-      return;
-    }
-    if (scrub !== null) {
-      // leaving rewind only returns to the live board; it never commits
-      setScrub(null);
-      setChain(null);
-      setSelRow(null);
-      return;
-    }
+    if (play && !play.finished) return;
     const confirm = pinned === i || (pointer === 'mouse' && pinned === null && hover === i);
     if (canStrike) {
+      if (!canStrikeAt(run, i)) return;
       if (confirm) strike(i);
       else setPinned(i);
     } else if (canBuild) {
-      if (confirm) place(i);
+      if (confirm) placeAt(i);
       else setPinned(i);
     }
   };
 
-  // ---- journal / rewind / chain ----
+  // ---- chain / breakdown ----
   const shown = play ?? last;
-  const openJournal = () => {
-    if (!journalOpened.current) {
-      journalOpened.current = true;
-      track('journal_open', { round: run.round });
-    }
-  };
-  const onScrub = (s: number) => {
-    openJournal();
-    track('rewind', { round: run.round, step: s });
-    setScrub(s);
-  };
   const onRow = (row: number) => {
     if (!shown) return;
-    openJournal();
     const ids = shown.c.events.filter((e) => e.t === row && (e.chips || e.multAdd || e.multX !== 1 || e.type === 'flee')).map((e) => e.id);
     const ch = chainOf(shown.c, ids.length ? ids : shown.c.events.filter((e) => e.t === row).map((e) => e.id));
     track('chain_highlight', { round: run.round, from: 'journal', step: row, length: ch.length });
     setSelRow(row);
     setChain(ch);
-    setScrub(shown.finished ? row : null);
   };
   const onTotal = () => {
     if (!shown?.finished) return;
@@ -302,95 +502,91 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
     track('chain_highlight', { round: run.round, from: 'total', length: ch.length });
     setChain(ch);
     setSelRow(null);
-    setScrub(shown.c.steps - 1);
+  };
+  const onBreakdown = (b: Contribution) => {
+    if (!shown) return;
+    const ids = shown.c.events.filter((e) => e.at === b.at && e.type === 'react').map((e) => e.id);
+    const ch = chainOf(shown.c, ids);
+    track('chain_highlight', { round: run.round, from: 'breakdown', kind: b.kind, length: ch.length });
+    setChain(ch);
   };
 
   // ---- what the board shows ----
   let board: Board = run.board;
   let stepEvents: CascadeEvent[] = [];
   let stepKey = 'idle';
-  if (shown && scrub !== null && shown.c.frames) {
-    board = shown.c.frames[Math.min(scrub, shown.c.frames.length - 1)]!;
-    stepKey = `scrub${scrub}`;
-  } else if (play) {
+  if (play) {
     board = play.step < 0 ? play.before : (play.c.frames?.[Math.min(play.step, play.c.frames.length - 1)] ?? play.before);
     stepEvents = play.step >= 0 && !play.finished ? play.c.events.filter((e) => e.t === play.step) : [];
     stepKey = `s${play.step}`;
-  }
+  } else if (strikePv?.after) board = strikePv.after;
 
-  // live score
-  const live = play && !play.finished ? (play.step < 0 ? { chips: 0, mult: 1 } : (() => {
-    const evs = play.c.events.filter((e) => e.t <= play.step);
-    const l = evs[evs.length - 1];
-    return { chips: l?.totalChips ?? 0, mult: l?.totalMult ?? 1 };
-  })()) : null;
-  const shownRoundScore = play && !play.finished ? run.roundScore - play.c.score + (live ? live.chips * live.mult : 0) : run.roundScore;
+  // live score: "prayers × faith"
+  const liveEv = play && play.step >= 0 ? play.c.events.filter((e) => e.t <= play.step).at(-1) : null;
+  const lineChips = play ? (play.finished ? play.c.chips : (liveEv?.totalChips ?? 0)) : shown ? shown.c.chips : strikePv ? strikePv.c.chips : null;
+  const lineMult = play ? (play.finished ? play.c.mult : (liveEv?.totalMult ?? 1)) : shown ? shown.c.mult : strikePv ? strikePv.c.mult : null;
+  const lineTotal = play ? (play.finished ? play.c.score * (play.after === 'count' ? play.count : 1) : null) : shown ? shown.c.score : strikePv ? strikePv.c.score : null;
+  const shownRoundScore = play && !play.finished ? run.roundScore - play.c.score + Math.floor((liveEv?.totalChips ?? 0) * (liveEv?.totalMult ?? 1)) : run.roundScore;
   const pct = Math.min(100, (100 * shownRoundScore) / run.quota);
+  const hyst = hysteria(shownRoundScore, run.quota);
   const season = Math.floor(run.round / rules.roundsPerSeason) + 1;
   const roundInSeason = (run.round % rules.roundsPerSeason) + 1;
   const tutorialCell = run.tutorial && run.round === 0 && canStrike ? run.board.cells.findIndex((c) => c.b === 'fireworks') : -1;
 
+  // juice: shake ∝ log(points) of this step; × multipliers shake hardest
+  const stepGain = stepEvents.reduce((s, e) => s + e.chips + e.multAdd * 10, 0);
+  const shakeX = stepEvents.some((e) => e.multX > 1);
+  const shakePx = shakeX ? 10 : stepGain > 0 ? Math.min(9, Math.max(2, 2 + 4 * Math.log10(stepGain / 5))) : 0;
+  const isMain = !!play && !play.finished && play.step === play.mainStep;
+
   let hint = '';
   if (tutorialCell >= 0) hint = t('firstHint', lang);
-  else if (canStrike) hint = pinned !== null ? `${t('tapAgain', lang)}` : t('strikeHint', lang);
-  else if (canBuild) hint = pinned !== null ? `${t('tapAgain', lang)}` : run.tutorial && run.round === 1 && run.buildTurn === 0 ? t('linksHint', lang) : t('buildHint', lang);
-  // ---- coach tips: the first applicable tip not yet seen (the tutorial run shows them all) ----
-  const tipOrder: [TipId, boolean][] = [
-    ['strike1', tutorialCell >= 0],
-    ['watch', !!play && !play.finished && cascades === 1],
-    ['score', roundOver || (!!shown?.finished && cascades === 1)],
-    ['quota', roundOver],
-    ['council', canBuild],
-    ['arrows', canBuild],
-    ['build2', canBuild && run.buildTurn >= 1],
-    ['strike2', canStrike && run.round >= 1 && run.actsLeft === rules.actsPerRound],
-    ['between', canStrike && run.round >= 1 && run.actsLeft < rules.actsPerRound],
-    ['help', canStrike && run.round >= 2],
-  ];
-  const tip = tipOrder.find(([id, when]) => when && !tipsSeen.has(id))?.[0] ?? null;
-  const closeTip = (id: TipId) => {
-    markTip(id);
-    setTipsSeen((x) => new Set(x).add(id));
-    track('tip', { id });
-  };
-  // tips tied to an action close themselves when it happens
-  useEffect(() => {
-    if (cascades >= 1 && !tipsSeen.has('strike1')) closeTip('strike1');
-    if (shown?.finished && cascades >= 1 && !tipsSeen.has('watch')) closeTip('watch');
-  });
+  else if (canStrike) hint = pinned !== null ? t('tapAgain', lang) : t('strikeHint', lang);
+  else if (canBuild) hint = pinned !== null ? t('tapAgain', lang) : t('buildHint', lang);
 
-  // ---- "what is happening": captions for the current step (or the selected journal row) ----
+  // complaints picket
+  const leader = leadingComplaint(run.complaints);
+
+  // ---- "what is happening" (collapsed by default) ----
   const nameOf = (k: Kind) => KIND_NAME[k][lang];
   const ref = shown?.before ?? run.board;
   const nameAt = (cell: number) => {
     const k = ref.cells[cell]?.b;
     return k ? KIND_NAME[k][lang] : '…';
   };
-  const capStep = play && !play.finished ? play.step : scrub !== null ? scrub : selRow;
+  const capStep = play && !play.finished ? play.step : selRow;
   const caps =
-    shown && capStep !== null && capStep >= 0
+    whatsUp && shown && capStep !== null && capStep >= 0
       ? shown.c.events
           .filter((e) => e.t === capStep)
-          .sort((a, b) => b.multAdd + (b.multX - 1) * 50 + b.chips / 10 - (a.multAdd + (a.multX - 1) * 50 + a.chips / 10))
           .map((e) => ({ e, txt: caption(e, lang, nameOf, nameAt, shown.c.act) }))
           .filter((x): x is { e: CascadeEvent; txt: string } => !!x.txt)
           .slice(0, 3)
       : [];
 
-  // ---- "what is this": the hovered cell when nothing plays ----
   const infoCell = !playing && pvCell !== null ? pvCell : null;
   const infoC = infoCell !== null ? run.board.cells[infoCell]! : null;
-
-  const boom = stepEvents.some((e) => e.type === 'react' && (e.hit === 'blast' || e.hit === 'strike') && (e.b === 'gas' || e.b === 'fireworks'));
+  const finisherOn = play?.finished && play.after === 'finish';
+  const stamp = finisherOn ? stampFor(play.c) : null;
+  const newsroom = run.board.cells.some((c) => c.b === 'newsroom');
+  const payout = roundOver && run.roundScore >= run.quota ? payoutFor(run, rules) : null;
+  const totalActs = run.strikesLeft + run.strikeNo;
 
   return (
     <div
       className="game"
       onPointerDown={(e) => {
         if (play && !play.finished && (e.target as HTMLElement).closest('.boardwrap')) {
-          setHolding(true);
-          holdStarted.current = true;
+          press.current = { t: Date.now(), timer: setTimeout(() => setHolding(true), 220) };
         }
+      }}
+      onPointerUp={() => {
+        if (press.current) {
+          if (press.current.timer) clearTimeout(press.current.timer);
+          if (Date.now() - press.current.t < 220) skip();
+          press.current = null;
+        }
+        setHolding(false);
       }}
     >
       <div className="topbar">
@@ -398,42 +594,68 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
           {t('season', lang)} {season} · {t('round', lang)} {roundInSeason}/3
           <span className="dots">
             {Array.from({ length: rounds(rules) }, (_, r) => (
-              <i key={r} className={r < run.round ? 'done' : r === run.round ? 'cur' : ''} />
+              <i key={r} className={`${r < run.round ? 'done' : r === run.round ? 'cur' : ''} ${(r + 1) % 3 === 0 ? 'bossdot' : ''}`} />
             ))}
           </span>
         </div>
-        <div className="meter">
+        <div className={`meter h${hyst}`}>
           <div className={`fill ${shownRoundScore >= run.quota ? 'ok' : ''}`} style={{ width: `${pct}%` }} />
           <div className="txt">
             🙏 {t('prayers', lang)} <b>{fmt(shownRoundScore)}</b> / {fmt(run.quota)}
           </div>
+          {hyst >= 1 && <span className="flames">🔥🔥🔥</span>}
         </div>
-        <div className="acts">
-          {Array.from({ length: actsTotal }, (_, k) => (
-            <i key={k} className={run.phase !== 'build' && k < actsTotal - run.actsLeft ? 'used' : ''} />
-          ))}
+        {hyst >= 2 && <div className="helmets">🏛⛑⛑⛑</div>}
+        <div className="money">
+          <b>${run.money}</b>
         </div>
-        {(live || (shown?.finished && shown.c)) && (
-          <div className={`live ${shown?.finished ? 'final' : ''}`} onClick={onTotal}>
-            <span className="chips">{fmt(live ? live.chips : shown!.c.chips)}</span>
-            <span className="x">×</span>
-            <span className="multv">{fmt(live ? live.mult : shown!.c.mult)}</span>
-            {shown?.finished && !live && <span className="eq"> = {fmt(shown.c.score)}</span>}
-            {shown?.finished && !live && <span className="lens">🔍</span>}
+        {run.phase !== 'fair' && (
+          <div className="acts">
+            {Array.from({ length: totalActs }, (_, k) => (
+              <i key={k} className={k < run.strikeNo ? 'used' : ''} />
+            ))}
+            {run.omensLeft > 0 && <span className="omendot">🌊</span>}
           </div>
         )}
       </div>
 
-      {hint && !busy && <div className="hint">{hint}</div>}
+      {/* one line over the board: prayers × faith */}
+      <div className={`scoreline ${play?.finished && play.after === 'count' ? 'counting' : ''}`} onClick={onTotal}>
+        {lineChips !== null && lineMult !== null && (
+          <>
+            🙏 <span className="chips">{fmt(lineChips)}</span> <span className="x">×</span> <span key={`m${fmtX(lineMult)}`} className="multv bump">{fmtX(Math.round(lineMult * 10) / 10)}</span>
+            {lineTotal !== null && <span className="eq"> = {fmt(lineTotal)}</span>}
+            {strikePv && !play && strikePv.c.money > 0 && <span className="pay"> +${strikePv.c.money}</span>}
+            {strikePv && !play && strikePv.c.combos.length > 0 && <span className="cname"> «{COMBO_NAME[strikePv.c.combos[0]!.id][lang]}»</span>}
+            {shown?.finished && !play && <span className="lens">🔍</span>}
+          </>
+        )}
+        <span className="picket" title="complaints">
+          🪧{leader ? `${FAMILY_ICON[leader]} ${run.complaints[leader]}` : '—'}
+          <span className="hands">{leader && run.complaints[leader] > 5 ? '🙋🙋' : ''}</span>
+        </span>
+      </div>
+
+      {hint && !busy && !news && <div className="hint">{hint}</div>}
       {banner && <div className="banner">🏛 {banner} 🏗</div>}
 
-      <div className={`boardwrap ${boom ? 'shake' : ''}`} key={boom ? `b${stepKey}` : 'bw'}>
+      <div
+        className={`boardwrap ${shakePx ? 'shake' : ''} ${isMain ? 'mainlink' : ''}`}
+        key={shakePx ? `b${stepKey}` : 'bw'}
+        style={{ ['--shake' as string]: `${shakePx}px` }}
+      >
         <BoardView
           board={board}
+          marks={{ mayorAt: run.mayorAt, holy: board.holy ?? [], cowFlights: run.cowFlights, bannedRow: run.boss === 'sky' ? run.bannedRow : -1 }}
+          signs={pinned === null ? signs : []}
+          signText={t('notHere', lang)}
+          look={canStrike ? hover : null}
+          pose={play && !play.finished ? 'film' : finisherOn && play?.quiet ? 'clap' : 'idle'}
+          best={bestAt}
           stepEvents={stepEvents}
           stepKey={stepKey}
           act={play?.c.act ?? null}
-          stepMs={play ? stepMs(play.c.steps) / (holding ? HOLD_SPEEDUP : 1) : 300}
+          stepMs={play && play.step >= 0 ? play.durs[play.step]! / (holding ? HOLD_SPEEDUP : 1) : 300}
           strike={strikePv?.overlay ?? null}
           link={linkPv}
           chain={chain}
@@ -447,6 +669,17 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
           onLeave={() => setHover(null)}
           onCell={onCell}
         />
+        {strikePv?.after && <div className="aftertag">{lang === 'ru' ? 'после' : 'after'}</div>}
+        {plaque && play && (
+          <div className="plaque" key={plaque.k}>
+            «{COMBO_NAME[plaque.id][lang]}»
+          </div>
+        )}
+        {finisherOn && play && <FinisherFx f={play.finisher} />}
+        {stamp && <div className={`stamp ${stamp}`}>{t(stamp, lang)}</div>}
+        {roundOver && !news && hysteria(run.roundScore, run.quota) >= 3 && <div className="stamp landmark">{t('landmark', lang)}</div>}
+        {roundOver && payout && payout.overkill > 0 && <div className="coinrain">{'🪙'.repeat(Math.min(8, payout.overkill * 2))}</div>}
+        {news && <News n={news} lang={lang} onClose={() => setNews(null)} onSave={(svg) => (savePng(svg, `fm-${seed}-r${news.round + 1}.png`), track('postcard', { round: news.round }))} />}
         {play && !play.finished && !tip && <div className="holdhint">⏩ {t('hold', lang)}</div>}
       </div>
 
@@ -459,61 +692,109 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
       )}
 
       <div className="side">
-        {run.phase === 'build' && (
-          <div className="council">
-            <div className="ctitle">🏛 {t('council', lang)}</div>
-            <div className="votes">
-              {Array.from({ length: rules.buildsPerRound }, (_, k) => (
-                <i key={k} className={k < run.buildTurn ? 'done' : k === run.buildTurn ? 'cur' : ''} />
-              ))}
-            </div>
-            <Placards offers={run.offers} sel={selOffer} lang={lang} onPick={(i) => (uiClick(), setSelOffer(i))} />
-            <div className="nexthand">
-              <div className="cap">{t('nextHand', lang)}</div>
-              <Hand hand={run.hand} sel={null} lang={lang} disabled />
-            </div>
-          </div>
+        {run.phase === 'fair' && run.fair && (
+          <FairPanel
+            run={run}
+            rules={rules}
+            lang={lang}
+            sel={fairSel}
+            burnSlot={burnSlot}
+            delta={delta}
+            onSel={(s) => {
+              uiClick();
+              setFairSel(s);
+              setBurnSlot(null);
+              setPinned(null);
+            }}
+            onDecree={(slot) => {
+              const d = run.fair!.decrees[slot]!;
+              if (d.type === 'burn') setBurnSlot(burnSlot === slot ? null : slot);
+              else fairAct({ type: 'decree', slot }, 'decree', { decree: d.type, act: d.act, price: d.price });
+            }}
+            onBurn={(a) => {
+              fairAct({ type: 'decree', slot: burnSlot!, act: a }, 'decree', { decree: 'burn', act: a, price: run.fair!.decrees[burnSlot!]!.price });
+              setBurnSlot(null);
+            }}
+            onReroll={() => fairAct({ type: 'reroll' }, 'reroll', { price: run.rerollsTotal })}
+            onPlot={() => fairAct({ type: 'plot' }, 'plot', { plots: run.plots + 1 })}
+            onLeave={leaveFair}
+          />
         )}
 
-        {(run.phase === 'strike' || run.phase === 'score') && (
+        {(run.phase === 'strike' || run.phase === 'score' || run.phase === 'fair') && (
           <div className="strikepanel">
-            <div className="cap">{t('hand', lang)}</div>
-            <Hand hand={run.hand} sel={canStrike ? selCard : null} lang={lang} disabled={!canStrike} onPick={(i) => (uiClick(), setSelCard(i), setPinned(null))} />
-            {strikePv && (
-              <div className="pvscore">
-                <ActIcon act={act!} size={24} /> {ACT_NAME[act!][lang]}:{' '}
-                <span className="chips">{strikePv.chips}</span> × <span className="multv">{strikePv.mult}</span> = <b>{fmt(strikePv.chips * strikePv.mult)}</b>
-                {strikePv.more && <span className="more"> …?</span>}
+            <div className="cap">
+              {t('hand', lang)}
+              {run.phase === 'strike' && run.discardsLeft > 0 && !play && (
+                <button className="discardbtn" onClick={() => (discardSel ? discard() : setDiscardSel([]))}>
+                  🗑 {t('discard', lang)} {discardSel ? `(${discardSel.length}) ✓` : `×${run.discardsLeft}`}
+                </button>
+              )}
+            </div>
+            <div className="hand">
+              {run.hand.map((a, i) => {
+                const marked = discardSel?.includes(i);
+                const playable = run.phase === 'strike' && canPlayAct(run, a);
+                return (
+                  <button
+                    key={`${a}${i}`}
+                    className={`card ${isOmen(a) ? 'omen' : ''} ${discardSel ? (marked ? 'marked' : '') : canStrike && selCard === i ? 'on' : ''} ${run.up.includes(a) ? 'up' : ''}`}
+                    disabled={run.phase !== 'strike' || !!play || (!discardSel && !playable)}
+                    onClick={() => {
+                      uiClick();
+                      if (discardSel) setDiscardSel(marked ? discardSel.filter((x) => x !== i) : [...discardSel, i]);
+                      else {
+                        setSelCard(i);
+                        setPinned(null);
+                      }
+                    }}
+                  >
+                    <ActIcon act={a} size={46} />
+                    <div className="cn">
+                      {ACT_NAME[a][lang]}
+                      {run.up.includes(a) ? ' II' : ''}
+                    </div>
+                    {isOmen(a) && <div className="omentag">{t('omen', lang)}</div>}
+                  </button>
+                );
+              })}
+            </div>
+            {newsroom && run.deck.length > 0 && (
+              <div className="deckpeek">
+                📰 {run.deck.slice(0, 3).map((a, i) => (
+                  <ActIcon key={i} act={a} size={22} />
+                ))}
               </div>
             )}
             {canStrike && act && (
               <div className="rulebox">
                 <ActIcon act={act} size={22} /> <b>{ACT_NAME[act][lang]}</b> — {ACT_RULE[act][lang]}
+                {run.up.includes(act) && ACT_UP[act] ? ` II: ${ACT_UP[act]![lang]}` : ''}
               </div>
             )}
           </div>
         )}
 
-        {canBuild && linkPv && (
-          <div className="pvscore">
-            <KindIcon kind={linkPv.kind} size={24} /> {KIND_NAME[linkPv.kind][lang]}: <span className="lout">→ {linkPv.out.length}</span> <span className="lin">← {linkPv.in.length}</span>
-            {linkPv.crowd.length > 0 && <span className="lcrowd"> 🏃 {linkPv.crowd.length}</span>}
+        {run.boss && run.phase !== 'fair' && (
+          <div className="shield">
+            📜 <b>«{BOSS_NAME[run.boss][lang]}»</b> — {BOSS_RULE[run.boss][lang]}
           </div>
         )}
 
-      {caps.length > 0 && (
-          <div className="captions" key={`c${capStep}`}>
-            <div className="cap">👁 {t('whatsUp', lang)}</div>
-            {caps.map(({ e, txt }) => (
-              <div key={e.id} className="capline">
-                {e.b && e.type === 'react' ? <KindIcon kind={e.b} size={22} /> : <span className="capico">{e.type === 'flee' ? '🏃' : '💧'}</span>}
-                {txt}
-              </div>
-            ))}
+        {breakdown && shown?.finished && breakdown.length > 0 && (
+          <div className="breakdown">
+            {breakdown.map((b) => {
+              const p = [...run.placed].reverse().find((x) => x.at === b.at && x.kind === b.kind);
+              return (
+                <div key={b.at} className={`bd ${b.mine ? 'mine' : ''}`} onClick={() => onBreakdown(b)}>
+                  {b.mine ? '🔨' : '·'} <KindIcon kind={b.kind} size={22} /> {b.mine && p ? `(${t('round1', lang)} ${p.round + 1})` : ''} → <b>{b.delta >= 0 ? '+' : ''}{fmt(b.delta)}</b>
+                </div>
+              );
+            })}
           </div>
         )}
 
-        {infoC && (infoC.b || infoC.ruin) && (
+        {infoC && (infoC.b || infoC.ruin) && !canBuild && (
           <div className="rulebox info">
             {infoC.b ? <KindIcon kind={infoC.b} size={26} /> : null}
             <span>
@@ -528,32 +809,63 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
             </span>
           </div>
         )}
-        {canBuild && run.offers[selOffer] && (
-          <div className="rulebox">
-            <KindIcon kind={run.offers[selOffer]!} size={22} /> <b>{KIND_NAME[run.offers[selOffer]!][lang]}</b> — {KIND_RULE[run.offers[selOffer]!][lang]}
-          </div>
-        )}
 
         {shown && (
-          <Journal
-            c={shown.c}
-            upto={scrub ?? (shown.finished ? shown.c.steps - 1 : Math.max(0, shown.step))}
-            lang={lang}
-            selRow={selRow}
-            onRow={onRow}
-            onScrub={onScrub}
-            mine={new Set(shown.before.cells.flatMap((c, i) => (c.mine ? [i] : [])))}
-          />
+          <div className={`whatsup ${whatsUp ? 'open' : ''}`}>
+            <button className="wtoggle" onClick={() => (setWhatsUp(!whatsUp), track('whatsup', { open: !whatsUp }))}>
+              👁 {t('whatsUp', lang)} {whatsUp ? '▾' : '▸'}
+            </button>
+            {whatsUp && (
+              <>
+                {caps.map(({ e, txt }) => (
+                  <div key={e.id} className="capline">
+                    {e.b && e.type === 'react' ? <KindIcon kind={e.b} size={20} /> : <span className="capico">{e.type === 'flee' ? '🏃' : '💧'}</span>}
+                    {txt}
+                  </div>
+                ))}
+                <Journal
+                  c={shown.c}
+                  upto={shown.finished ? shown.c.steps - 1 : Math.max(0, shown.step)}
+                  lang={lang}
+                  selRow={selRow}
+                  onRow={onRow}
+                  mine={new Set(shown.before.cells.flatMap((c, i) => (c.mine ? [i] : [])))}
+                />
+              </>
+            )}
+          </div>
         )}
 
         {roundOver && (
           <div className={`result ${run.roundScore >= run.quota ? 'ok' : 'bad'}`}>
             <div>
               {t('roundDone', lang)} {run.round + 1}: <b>{fmt(run.roundScore)}</b> / {fmt(run.quota)} {run.roundScore >= run.quota ? '✓' : '✗'}
-              <div className="minutes">📜 {minutes(lang, roundStats.current.destroyed, roundStats.current.ran, run.roundScore)}</div>
+              {payout && (
+                <div className="payout">
+                  {payout.insurance > 0 && <span>🔨 {t('payInsurance', lang)} +${payout.insurance}</span>}
+                  <span>
+                    {t('payQuota', lang)} +${payout.quota}
+                  </span>
+                  {payout.overkill > 0 && (
+                    <span className="over">
+                      {t('payOver', lang)} +${payout.overkill}
+                    </span>
+                  )}
+                  {payout.interest > 0 && (
+                    <span>
+                      {t('payInterest', lang)} +${payout.interest}
+                    </span>
+                  )}
+                  {payout.boss > 0 && (
+                    <span>
+                      {t('payBoss', lang)} +${payout.boss}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
-            <button className={`primary big ${run.tutorial && run.round === 0 ? 'pulse' : ''}`} onClick={toCouncil}>
-              {run.roundScore >= run.quota && run.round + 1 < rounds(rules) ? `🏛 ${t('toCouncil', lang)}` : t('next', lang)} ▶
+            <button className={`primary big ${run.tutorial && run.round === 0 ? 'pulse' : ''}`} onClick={toFair}>
+              {run.roundScore >= run.quota && run.round + 1 < rounds(rules) ? `🎪 ${t('toFair', lang)}` : t('next', lang)} ▶
             </button>
           </div>
         )}
@@ -564,29 +876,58 @@ export function Game({ seed, tutorial, lang, paused, preview, onMenu, onAnother 
         <div className="overlay end">
           <h2>{run.phase === 'won' ? '🏘🎉' : '🏚🙏'}</h2>
           <div className="endtxt">{run.phase === 'won' ? t('won', lang) : t('lost', lang)}</div>
-          <div className="endrounds">
-            {run.rounds.map((r) => (
-              <span key={r.round} className={r.score >= r.quota ? 'ok' : 'bad'}>
-                {fmt(r.score)}
-              </span>
-            ))}
-          </div>
+          {postcards.length > 0 && (
+            <div className="collage">
+              {postcards.map((n) => (
+                <div key={n.round} className="pc">
+                  <Postcard n={n} lang={lang} />
+                </div>
+              ))}
+            </div>
+          )}
           {best.current && (
             <div className="bestc">
               {t('bestCascade', lang)}: <ActIcon act={best.current.act} size={24} /> →
-              {best.current.chain.slice(0, 16).map((k, i) => (
+              {best.current.chain.slice(0, 14).map((k, i) => (
                 <KindIcon key={i} kind={k} size={22} />
               ))}
-              {best.current.chain.length > 16 && '…'} = <span className="chips">{fmt(best.current.chips)}</span> × <span className="multv">{fmt(best.current.mult)}</span> ={' '}
-              <b>{fmt(best.current.score)}</b>
+              {best.current.chain.length > 14 && '…'} = <b>{fmt(best.current.score)}</b>
             </div>
           )}
-          <button className="primary big" onClick={onAnother}>
-            {t('again', lang)} ▶
-          </button>
-          <button onClick={onMenu}>⌂ {t('toMenu', lang)}</button>
+          <div className="endbtns">
+            <button className="primary big" onClick={onAnother}>
+              {t('again', lang)} ▶
+            </button>
+            <button
+              onClick={() => {
+                void navigator.clipboard?.writeText(seed).catch(() => undefined);
+                track('copy_seed', { seed });
+              }}
+            >
+              📋 {t('copySeed', lang)}: {seed}
+            </button>
+            <button onClick={onMenu}>⌂ {t('toMenu', lang)}</button>
+          </div>
         </div>
       )}
     </div>
   );
 }
+
+/** The one finisher after a cascade (≤ 1 s), chosen by the event (content/finisher.ts). */
+function FinisherFx({ f }: { f: Finisher }) {
+  switch (f) {
+    case 'clap':
+      return <div className="fin clap">👏</div>;
+    case 'firetruck':
+      return <div className="fin truck">🚒💦</div>;
+    case 'hose':
+      return <div className="fin truck">🚒✅</div>;
+    case 'cow':
+      return <div className="fin cow">🐄🌿</div>;
+    case 'mayor':
+      return <div className="fin mayor">🎩🙂</div>;
+  }
+}
+
+export const COMPLAINT_FAMILIES = FAMILIES5;

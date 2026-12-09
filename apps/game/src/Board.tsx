@@ -6,8 +6,11 @@
  * Hover and click/tap show the same preview; nothing is hover-only (TZ §1).
  */
 import { memo } from 'react';
-import { W, xOf, yOf, type Act, type Board as BoardT, type CascadeEvent, type HitKind, type Kind } from '@fm/sim';
+import { W, isSpecial, xOf, yOf, type Act, type Board as BoardT, type CascadeEvent, type HitKind, type Kind } from '@fm/sim';
 import { KindIcon, RuinShape } from './icons';
+
+/** 1.5 → "1,5"; integers as they are. */
+export const fmtX = (x: number): string => (Number.isInteger(x) ? String(x) : (Math.round(x * 10) / 10).toString().replace('.', ','));
 
 export const S = 84;
 export const PAD = 6;
@@ -21,6 +24,8 @@ export const HIT_COLOR: Record<HitKind, string> = {
   herd: '#c9925a',
   wind: '#b8c4cc',
   shake: '#c7905a',
+  hose: '#7fd3ff',
+  crowd: '#e0c060',
 };
 
 const cx = (i: number) => PAD + xOf(i) * S + S / 2;
@@ -43,8 +48,32 @@ export interface StrikeOverlay {
   frontier: number[];
 }
 
+/** What stands on the board besides buildings: characters and charges (iteration 2 §4, §5.3). */
+export interface Marks {
+  /** the mayor with scissors on the player's last building (-1 = none) */
+  mayorAt: number;
+  /** holy cows */
+  holy: number[];
+  /** cow flights this run (a helmet from the 5th) */
+  cowFlights: number;
+  /** the row closed by "No lightning here" */
+  bannedRow: number;
+}
+
+/** Idle residents: look at the cursor (before a strike), film the disaster (during it), clap (after a quiet strike). */
+export type Pose = 'idle' | 'film' | 'clap';
+
 export interface BoardProps {
   board: BoardT;
+  marks?: Marks;
+  /** "NOT HERE" signs over these cells (the best cells for the selected act) */
+  signs?: number[];
+  signText?: string;
+  /** the cell under the cursor: residents' eyes follow it */
+  look?: number | null;
+  pose?: Pose;
+  /** the best cell for the selected building (fair) */
+  best?: number | null;
   stepEvents: CascadeEvent[];
   stepKey: string;
   /** the act being played (what falls from the sky on step 0) and the step length, ms (animations scale to it) */
@@ -61,18 +90,42 @@ export interface BoardProps {
   onCell?: (i: number, pointer: string) => void;
 }
 
-function People({ i, n }: { i: number; n: number }) {
+/** One resident: a round body with two eyes; arms show the pose. */
+function Resident({ x, y, lx, ly, pose }: { x: number; y: number; lx: number; ly: number; pose: 'idle' | 'pray' | 'film' | 'clap' | 'run' }) {
+  return (
+    <g className={`res ${pose}`}>
+      {pose === 'run' && <path d={`M${x - 4} ${y - 2} l-3 -6 M${x + 4} ${y - 2} l3 -6`} className="arm" />}
+      {pose === 'clap' && <path d={`M${x - 4} ${y + 1} l3 -4 M${x + 4} ${y + 1} l-3 -4`} className="arm clapper" />}
+      {pose === 'film' && <rect x={x + 3} y={y - 7} width={4} height={6} rx={1} className="phone" />}
+      <circle cx={x} cy={pose === 'pray' ? y + 1.5 : y} r={4.6} className="dot" />
+      <circle cx={x - 1.7 + lx * 0.7} cy={y - 1 + ly * 0.7 + (pose === 'pray' ? 1.5 : 0)} r={1.15} className="eye" />
+      <circle cx={x + 1.7 + lx * 0.7} cy={y - 1 + ly * 0.7 + (pose === 'pray' ? 1.5 : 0)} r={1.15} className="eye" />
+      {pose === 'pray' && <circle cx={x} cy={y + 5} r={1.4} className="hands" />}
+    </g>
+  );
+}
+
+function People({ i, n, look, pose, pray }: { i: number; n: number; look: number | null; pose: Pose; pray: boolean }) {
   if (n <= 0) return null;
   const x0 = PAD + xOf(i) * S;
   const y0 = PAD + yOf(i) * S;
-  const shown = Math.min(n, 9);
+  const shown = Math.min(n, 7);
+  let lx = 0;
+  let ly = 0;
+  if (look !== null && look !== undefined && look !== i) {
+    const dx = xOf(look) - xOf(i);
+    const dy = yOf(look) - yOf(i);
+    const d = Math.hypot(dx, dy) || 1;
+    lx = dx / d;
+    ly = dy / d;
+  }
   return (
     <g className="people">
       {Array.from({ length: shown }, (_, k) => (
-        <circle key={k} cx={x0 + 12 + (k % 9) * 7.5} cy={y0 + S - 9} r={3.2} className="dot" />
+        <Resident key={k} x={x0 + 12 + k * 10} y={y0 + S - 10} lx={lx} ly={ly} pose={pray ? 'pray' : pose} />
       ))}
-      {n > 9 && (
-        <text x={x0 + S - 6} y={y0 + 16} textAnchor="end" className="crowd">
+      {n > 7 && (
+        <text x={x0 + S - 6} y={y0 + S - 18} textAnchor="end" className="crowd">
           {n}
         </text>
       )}
@@ -91,17 +144,16 @@ function Arrow({ from, to, cls }: { from: number; to: number; cls: string }) {
 }
 
 function Pop({ e }: { e: CascadeEvent }) {
-  const parts: string[] = [];
-  if (e.chips) parts.push(`+${e.chips}`);
-  if (e.multAdd) parts.push(`+${e.multAdd}×`);
-  if (e.multX !== 1) parts.push(`×${e.multX}`);
-  if (!parts.length) return null;
-  const mult = e.multAdd !== 0 || e.multX !== 1;
-  return (
-    <text x={cx(e.at)} y={cy(e.at) - 18} textAnchor="middle" className={`pop ${mult ? 'mult' : ''}`}>
-      {parts.join(' ')}
-    </text>
-  );
+  const out = [];
+  const x = cx(e.at);
+  const y = cy(e.at) - 18;
+  if (e.chips) out.push(<text key="c" x={x} y={y} textAnchor="middle" className="pop chip">+{e.chips}</text>);
+  if (e.multAdd) out.push(<text key="m" x={x} y={y - 14} textAnchor="middle" className="pop madd">+{fmtX(e.multAdd)}</text>);
+  if (e.multX !== 1) out.push(<text key="x" x={x} y={y - 2} textAnchor="middle" className="pop mx">×{fmtX(e.multX)}</text>);
+  if (e.pay) out.push(<text key="$" x={x + 20} y={y + 30} textAnchor="middle" className="pop pay">+${e.pay}</text>);
+  if (e.mayor) out.push(<text key="my" x={x - 22} y={y + 4} textAnchor="middle" className="pop mayorfly">🎩</text>);
+  if (!out.length) return null;
+  return <g>{out}</g>;
 }
 
 function Runners({ e }: { e: CascadeEvent }) {
@@ -112,21 +164,28 @@ function Runners({ e }: { e: CascadeEvent }) {
   return (
     <g className={to >= 0 ? 'runners' : 'runners panic'} style={{ ['--dx' as string]: `${dx}px`, ['--dy' as string]: `${dy}px` }}>
       {Array.from({ length: Math.min(e.n, 9) }, (_, k) => (
-        <circle key={k} cx={cx(e.at) - 12 + (k % 5) * 6} cy={cy(e.at) + 8 + Math.floor(k / 5) * 6} r={3.4} className="dot run" />
+        <Resident key={k} x={cx(e.at) - 16 + (k % 5) * 8} y={cy(e.at) + 8 + Math.floor(k / 5) * 8} lx={0} ly={-1} pose="run" />
       ))}
     </g>
   );
 }
 
 /** What travels from the cell that fired to the cell it hits. */
-const TRAVEL: Record<HitKind, string> = { fire: '🔥', blast: '💥', water: '💧', herd: '🦓', wind: '🌪️', strike: '⚡', shake: '〰' };
+const TRAVEL: Record<HitKind, string> = { fire: '🔥', blast: '💥', water: '💧', herd: '🦓', wind: '🌪️', strike: '⚡', shake: '〰', hose: '💦', crowd: '🏃' };
 /** What falls from the sky on the first step. */
 const SKY: Record<Act, string> = { bolt: '⚡', meteor: '☄️', spark: '🔥', tornado: '🌪️', flood: '🌊', quake: '' };
 /** What appears where a hit lands. */
-const LAND: Record<HitKind, string> = { fire: '🔥', blast: '💥', water: '💦', herd: '💨', wind: '💨', strike: '💥', shake: '' };
+const LAND: Record<HitKind, string> = { fire: '🔥', blast: '💥', water: '💦', herd: '💨', wind: '💨', strike: '💥', shake: '', hose: '💦', crowd: '🎪' };
 
 function Fly({ e, act }: { e: CascadeEvent; act: Act | null }) {
-  if (e.type === 'flee' || e.type === 'shift') return null;
+  if (e.type === 'flee' || e.type === 'shift' || e.type === 'bow') return null;
+  if (e.hit === 'hose' && e.from >= 0) {
+    return (
+      <text x={cx(e.from)} y={cy(e.from)} className="fly hose" textAnchor="middle" dominantBaseline="central" style={{ ['--dx' as string]: `${cx(e.at) - cx(e.from)}px`, ['--dy' as string]: `${cy(e.at) - cy(e.from)}px` }}>
+        🚒
+      </text>
+    );
+  }
   if (e.from < 0) {
     // from the sky: the act itself (the tornado's last cell is the cow)
     const glyph = act === 'tornado' && e.hit === 'strike' ? '🐄' : act ? SKY[act] : '';
@@ -167,7 +226,8 @@ function Fall({ e }: { e: CascadeEvent }) {
 
 function Impact({ e }: { e: CascadeEvent }) {
   if (e.type === 'pass' || e.type === 'flee' || e.type === 'fizzle') return null;
-  const glyph = e.type === 'fill' ? '💦' : e.type === 'shift' ? '' : e.b === 'church' ? '🙏' : e.b === 'bank' ? '🪙' : e.b === 'tv' ? '📡' : LAND[e.hit];
+  const glyph =
+    e.type === 'fill' ? '💦' : e.type === 'shift' ? '' : e.type === 'bow' ? '🙏' : e.type === 'douse' ? '🧯' : e.b === 'church' || e.b === 'belfry' ? '🙏' : e.b === 'bank' || e.b === 'pawnshop' ? '🪙' : e.b === 'tv' ? '📡' : e.b === 'monument' ? '🗿' : LAND[e.hit];
   if (!glyph) return null;
   return (
     <text x={cx(e.at)} y={cy(e.at) - 4} className={`land ${e.hit} ${e.type}`} textAnchor="middle" dominantBaseline="central">
@@ -190,6 +250,7 @@ export const BoardView = memo(function BoardView(p: BoardProps) {
         const x = PAD + xOf(i) * S;
         const y = PAD + yOf(i) * S;
         const inChain = chainCells?.has(i);
+        const holy = p.marks?.holy.includes(i);
         return (
           <g
             key={i}
@@ -197,7 +258,7 @@ export const BoardView = memo(function BoardView(p: BoardProps) {
             onPointerEnter={() => p.onEnter?.(i)}
             onClick={(ev) => p.onCell?.(i, (ev.nativeEvent as PointerEvent).pointerType || 'mouse')}
           >
-            <rect x={x + 2} y={y + 2} width={S - 4} height={S - 4} rx={8} className={`plot ${c.b ? 'built' : ''}`} />
+            <rect x={x + 2} y={y + 2} width={S - 4} height={S - 4} rx={8} className={`plot ${c.b ? 'built' : ''} ${isSpecial(c.b) ? 'gold' : ''} ${p.marks && yOf(i) === p.marks.bannedRow ? 'banned' : ''}`} />
             {c.ruin && <RuinShape ruin={c.ruin} x={x} y={y} s={S} />}
             {c.b && <KindIcon kind={c.b} size={50} x={x + (S - 50) / 2} y={y + 6} />}
             {c.mine && (c.b || c.was) && (
@@ -205,7 +266,35 @@ export const BoardView = memo(function BoardView(p: BoardProps) {
                 🔨
               </text>
             )}
-            <People i={i} n={board.people[i]!} />
+            {holy && (
+              <g className="holycow">
+                <text x={x + S - 20} y={y + 26} textAnchor="middle">
+                  🐄
+                </text>
+                {(p.marks?.cowFlights ?? 0) >= 5 && (
+                  <text x={x + S - 20} y={y + 12} textAnchor="middle" className="helmet">
+                    ⛑
+                  </text>
+                )}
+              </g>
+            )}
+            {c.b === 'monument' && (
+              <text x={x + S - 8} y={y + 20} textAnchor="end" className="charge">
+                ×1,5
+              </text>
+            )}
+            {(c.b === 'church' || holy) && board.people[i]! > 0 && (
+              <text x={x + S - 6} y={y + S - 22} textAnchor="end" className="charge">
+                🙏{board.people[i]}
+              </text>
+            )}
+            <People i={i} n={board.people[i]!} look={p.look ?? null} pose={p.pose ?? 'idle'} pray={c.b === 'church' || !!holy} />
+            {p.marks?.mayorAt === i && c.b && (
+              <text x={x + 10} y={y + S - 26} className="mayor">
+                🎩✂️
+              </text>
+            )}
+            {p.best === i && <rect x={x + 3} y={y + 3} width={S - 6} height={S - 6} rx={9} className="bestcell" />}
           </g>
         );
       })}
@@ -256,6 +345,21 @@ export const BoardView = memo(function BoardView(p: BoardProps) {
             <text key={`q${i}`} x={cx(i) + 22} y={cy(i) - 20} className="more">
               …?
             </text>
+          ))}
+        </g>
+      )}
+
+      {/* "NOT HERE": residents hold signs over the best cells and glance at the cursor */}
+      {p.signs && p.signs.length > 0 && (
+        <g className="signs" pointerEvents="none">
+          {p.signs.map((i) => (
+            <g key={`s${i}`} className="sign">
+              <line x1={cx(i)} y1={cy(i) - 20} x2={cx(i)} y2={cy(i) - 4} className="pole" />
+              <rect x={cx(i) - 30} y={cy(i) - 38} width={60} height={18} rx={3} className="plate" />
+              <text x={cx(i)} y={cy(i) - 25} textAnchor="middle" className="signtxt">
+                {p.signText ?? 'НЕ СЮДА'}
+              </text>
+            </g>
           ))}
         </g>
       )}
