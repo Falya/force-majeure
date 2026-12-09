@@ -21,6 +21,10 @@
     "pace": "tsx src/pace.ts",
     "words": "tsx src/wordcount.ts",
     "playtest": "tsx src/playtest-report.ts",
-    "tutorial": "tsx src/tutorial.ts"
+    "tutorial": "tsx src/tutorial.ts",
+    "finishers": "tsx src/finisher-check.ts",
+    "first-minutes": "tsx src/first-minutes.ts",
+    "delta-timing": "tsx src/delta-timing.ts",
+    "tune": "tsx src/tune.ts"
   }
 }

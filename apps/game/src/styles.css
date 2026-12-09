@@ -305,11 +305,11 @@ button.on { background: #6b5a2d; border-color: #c98b2b; }
 }
 @keyframes plaqueIn { 0% { transform: translate(-50%, -30px) rotate(-4deg); opacity: 0; } 15% { transform: translate(-50%, 0) rotate(2deg); opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
 .stamp {
-  position: absolute; left: 50%; top: 45%; z-index: 22; transform: translate(-50%, -50%) rotate(-12deg);
-  border: 6px solid #c03030; color: #c03030; font-size: 44px; font-weight: 900; padding: 4px 18px; border-radius: 10px; letter-spacing: 2px;
-  background: rgba(236, 226, 200, 0.82); animation: stampDown 0.35s cubic-bezier(0.2, 1.6, 0.4, 1);
+  position: absolute; left: 50%; top: 16%; z-index: 22; transform: translate(-50%, -50%) rotate(-12deg); white-space: nowrap;
+  border: 6px solid #c03030; color: #c03030; font-size: 36px; font-weight: 900; padding: 4px 18px; border-radius: 10px; letter-spacing: 2px;
+  background: rgba(236, 226, 200, 0.82); animation: stampDown 0.35s cubic-bezier(0.2, 1.6, 0.4, 1) 0.35s backwards;
 }
-.stamp.landmark { top: 20%; font-size: 30px; border-color: #2a6ac0; color: #2a6ac0; }
+.stamp.landmark { top: 30%; font-size: 30px; border-color: #2a6ac0; color: #2a6ac0; }
 @keyframes stampDown { from { transform: translate(-50%, -50%) rotate(-12deg) scale(2.2); opacity: 0; } }
 .fin { position: absolute; z-index: 21; font-size: 46px; pointer-events: none; }
 .fin.truck { left: -60px; bottom: 30px; animation: truck 1s ease-out forwards; }

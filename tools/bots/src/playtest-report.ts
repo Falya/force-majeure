@@ -1,5 +1,5 @@
 /**
- * Playtest logs → summary (TZ §0, §8). Usage: tsx src/playtest-report.ts <dir with fm-*.json>
+ * Playtest logs → summary (iteration 2 §0). Usage: tsx src/playtest-report.ts <dir with fm-*.json>
  * Writes docs/playtest/report.md: automatic metrics + verbatim answers (the "I placed… and it…" retellings are scored by a human).
  */
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -39,14 +39,18 @@ for (const { f, log } of logs) {
   const ev = log.events;
   const start = ev.find((e) => e.name === 'run_start');
   const firstStrike = ev.find((e) => e.name === 'strike');
-  const decisions = ev.filter((e) => e.name === 'strike' || e.name === 'place').map((e) => Number(e.payload.sinceLastDecisionMs ?? 0));
-  const preview = ev.find((e) => e.name === 'session_start')?.payload.preview ?? '?';
+  const DECISIONS = ['strike', 'place', 'buy', 'discard', 'decree', 'reroll', 'plot', 'fair_leave', 'round_end'];
+  const decisions = ev.filter((e) => DECISIONS.includes(e.name)).map((e) => Number(e.payload.sinceLastDecisionMs ?? 0));
+  const firstBuy = ev.find((e) => e.name === 'buy' && Number(e.payload.price ?? 0) > 0);
+  const fairs = ev.filter((e) => e.name === 'fair_time').map((e) => Number(e.payload.ms ?? 0));
+  const combos = new Set(ev.filter((e) => e.name === 'cascade').flatMap((e) => (e.payload.combos as string[] | undefined) ?? []));
+  const news = ev.filter((e) => e.name === 'news');
   const again = ev.some((e) => e.name === 'run_restart');
   if (again) restarted++;
   const end = ev.filter((e) => e.name === 'run_end').at(-1);
   const minutes = ((ev.at(-1)!.t - ev[0]!.t - (log.meta.pausedMs ?? 0)) / 60000).toFixed(1);
   rows.push(
-    `| ${f} | ${preview} | ${start && firstStrike ? ((firstStrike.t - start.t) / 1000).toFixed(1) : '—'} с | ${(median(decisions) / 1000).toFixed(1)} с | ${ev.filter((e) => e.name === 'journal_open').length}/${ev.filter((e) => e.name === 'rewind').length}/${ev.filter((e) => e.name === 'chain_highlight').length} | ${end ? `${end.payload.result}, раунд ${Number(end.payload.round) + 1}` : '—'} | ${again ? 'да' : 'нет'} | ${minutes} |`,
+    `| ${f} | ${start && firstStrike ? ((firstStrike.t - start.t) / 1000).toFixed(1) : '—'} с | ${(median(decisions) / 1000).toFixed(1)} с | ${start && firstBuy ? ((firstBuy.t - start.t) / 1000).toFixed(0) + ' с' : '—'} | ${(median(fairs) / 1000).toFixed(1)} с | ${ev.filter((e) => e.name === 'buy').length}/${ev.filter((e) => e.name === 'reroll').length}/${ev.filter((e) => e.name === 'discard').length}/${ev.filter((e) => e.name === 'decree').length} | ${combos.size} | ${news.filter((e) => e.payload.mine).length}/${news.length} | ${ev.filter((e) => e.name === 'cascade_skip').length} | ${ev.filter((e) => e.name === 'chain_highlight').length} | ${end ? `${end.payload.result}, раунд ${Number(end.payload.round) + 1}, $${end.payload.money ?? '?'}` : '—'} | ${again ? 'да' : 'нет'} | ${minutes} |`,
   );
   for (const s of ev.filter((e) => e.name === 'survey')) {
     const a = (s.payload.answers ?? {}) as Record<string, string | number>;
@@ -66,8 +70,8 @@ const L = [
   `- **Тяга:** сами запустили ещё забег — ${restarted} из ${logs.length}. «Сыграл бы ещё» (1–10): медиана ${median(againScale) || '—'}.`,
   `- **Задумал или так вышло** (последний удар): ${Object.entries(intent).map(([k, v]) => `${k} ${v}`).join(', ') || '—'}.`,
   '',
-  '| Лог | Превью | Первый удар | Медиана между решениями | Журнал / перемотка / цепочка | Итог | Ещё забег | Минут без пауз |',
-  '|---|---|---|---|---|---|---|---|',
+  '| Лог | Первый удар (цель < 10 с) | Медиана между решениями | Первая покупка (цель < 150 с) | Ярмарка, медиана (≤ 25 с) | Покупки / реролы / сбросы / указы | Разных комбо | Новости с 🔨 | Пропусков каскада | Подсветок цепочки | Итог | Ещё забег | Минут без пауз |',
+  '|---|---|---|---|---|---|---|---|---|---|---|---|---|',
   ...rows,
   '',
   '## Пересказ лучшего каскада (оценить 0/1 по протоколу: «я поставил… и оно…»)',

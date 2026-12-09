@@ -83,7 +83,7 @@ export function App() {
             onClick={() => {
               const first = !flag('played') && !linkSeed();
               setFlag('played');
-              start(linkSeed() ?? randomSeed(), first);
+              start(linkSeed() ?? (first ? 'tutorial' : randomSeed()), first);
             }}
           >
             {!flag('played') ? t('firstRun', lang) : t('newRun', lang)}

@@ -84,7 +84,7 @@ import {
 } from './audio';
 import { decision, track } from './tele';
 import { Survey } from './Survey';
-import { flag, seenTips, setFlag, markTip } from './settings';
+import { flag, seenTips, setFlag, markTip, testParams } from './settings';
 import { FairPanel, type FairSel } from './Fair';
 import { bestByAct, bestCell, buildDelta, type ActBest } from './preview';
 import { News, Postcard, actGlyph, glyphOf, savePng, type NewsItem } from './News';
@@ -135,7 +135,7 @@ function headline(c: Cascade): { from: string; to: string; at: number; t: number
 }
 
 export function Game({ seed, tutorial, lang, paused, onMenu, onAnother }: GameProps) {
-  const [run, setRun] = useState<RunState>(() => newRun(seed, rules, { tutorial }));
+  const [run, setRun] = useState<RunState>(() => newRun(seed, rules, { tutorial, ...testParams() }));
   const [play, setPlay] = useState<Play | null>(null);
   const [last, setLast] = useState<Play | null>(null);
   const [chain, setChain] = useState<CascadeEvent[] | null>(null);
@@ -158,6 +158,7 @@ export function Game({ seed, tutorial, lang, paused, onMenu, onAnother }: GamePr
   const best = useRef<{ score: number; act: Act; chain: Kind[]; chips: number; mult: number } | null>(null);
   const press = useRef<{ t: number; timer: ReturnType<typeof setTimeout> | null } | null>(null);
   const fairT0 = useRef(0);
+  const due = useRef(0);
   const started = useRef(false);
   const oneSign = useRef(flag('runDone'));
   const roundBest = useRef<{ c: Cascade; before: Board; ctx: ReturnType<typeof ctxFor> } | null>(null);
@@ -181,8 +182,13 @@ export function Game({ seed, tutorial, lang, paused, onMenu, onAnother }: GamePr
   // ---- cascade playback (variable step lengths, main link in slow motion) ----
   useEffect(() => {
     if (!play || paused || play.finished) return;
-    const ms = play.step < 0 ? 110 : play.durs[play.step]! / (holding ? HOLD_SPEEDUP : 1);
+    // steps are scheduled against the clock (not one timeout after another), so rendering never stretches the cascade
+    const now = performance.now();
+    const ms = play.step < 0 ? 80 : play.durs[play.step]! / (holding ? HOLD_SPEEDUP : 1);
+    if (play.step < 0 || now - due.current > ms + 250) due.current = now;
+    const wait = Math.max(0, due.current + ms - now);
     const id = setTimeout(() => {
+      due.current += ms;
       const nextStep = play.step + 1;
       if (nextStep >= Math.max(1, play.c.steps)) {
         cutMusic(false);
@@ -211,7 +217,7 @@ export function Game({ seed, tutorial, lang, paused, onMenu, onAnother }: GamePr
         musicAccent();
       }
       setPlay({ ...play, step: nextStep });
-    }, ms);
+    }, wait);
     return () => clearTimeout(id);
   }, [play, paused, holding]);
 
@@ -231,7 +237,8 @@ export function Game({ seed, tutorial, lang, paused, onMenu, onAnother }: GamePr
         setPlay({ ...play, after: 'finish', count: 1 });
         return;
       }
-      const ms = ((COUNT_MS / 10) * (1.6 - k / 10)) / (holding ? HOLD_SPEEDUP : 1);
+      // ticks speed up: 1.6, 1.5 … 0.7 parts of 11.5 — 10 ticks fill exactly COUNT_MS
+      const ms = (COUNT_MS * (1.6 - k / 10)) / 11.5 / (holding ? HOLD_SPEEDUP : 1);
       const id = setTimeout(() => {
         tickSound(k);
         setPlay({ ...play, count: (k + 1) / 10 });

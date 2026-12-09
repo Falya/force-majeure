@@ -282,9 +282,9 @@ export function collection(s: RunState): Act[] {
   return [...s.hand, ...s.deck, ...s.used];
 }
 
-export function newRun(seed: string, rules: Rules = DEFAULT_RULES, opts: { tutorial?: boolean } = {}): RunState {
+export function newRun(seed: string, rules: Rules = DEFAULT_RULES, opts: { tutorial?: boolean; town?: string[]; hand?: Act[]; mayorAt?: number } = {}): RunState {
   const tutorial = !!opts.tutorial;
-  const board = tutorial ? boardFromRows(TUTORIAL_TOWN, rules) : newCity(`${seed}|city`, rules);
+  const board = tutorial ? boardFromRows(TUTORIAL_TOWN, rules) : opts.town ? boardFromRows(opts.town, rules) : newCity(`${seed}|city`, rules);
   const s: RunState = {
     seed,
     tutorial,
@@ -337,7 +337,15 @@ export function newRun(seed: string, rules: Rules = DEFAULT_RULES, opts: { tutor
     s.omensLeft = 0;
     s.discardsLeft = 0;
     s.quota = Math.round(quota(rules, 0) / 2);
+  } else if (opts.hand?.length) {
+    // test harness (?hand=): this hand, taken out of the deck
+    for (const a of opts.hand) {
+      const i = s.deck.indexOf(a);
+      if (i >= 0) s.deck.splice(i, 1);
+    }
+    s.hand = opts.hand.slice(0, rules.handSize);
   } else draw(s, rules);
+  if (opts.mayorAt !== undefined) s.mayorAt = opts.mayorAt;
   return s;
 }
 

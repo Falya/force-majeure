@@ -74,3 +74,17 @@ export function markTip(id: string): void {
     /* ignore */
   }
 }
+
+/** Test harness only (Playwright): ?town=row/row/… (letters as in boardFromRows) and ?hand=spark,bolt. Not shown to players. */
+export function testParams(): { town?: string[]; hand?: ('bolt' | 'flood' | 'meteor' | 'tornado' | 'spark' | 'quake')[]; mayorAt?: number } {
+  const q = new URLSearchParams(location.search);
+  const town = q.get('town');
+  const hand = q.get('hand');
+  const mayor = q.get('mayor');
+  const acts = ['bolt', 'flood', 'meteor', 'tornado', 'spark', 'quake'] as const;
+  return {
+    ...(town ? { town: town.split('/') } : {}),
+    ...(mayor ? { mayorAt: Number(mayor) } : {}),
+    ...(hand ? { hand: hand.split(',').filter((a): a is (typeof acts)[number] => (acts as readonly string[]).includes(a)) } : {}),
+  };
+}

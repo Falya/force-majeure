@@ -2,19 +2,20 @@
  * Screen timing shared by the game and the pace bot (iteration 2 §4.2):
  *  - cascade steps 1–3 last 600 ms, then −40 ms a step down to 250 ms; the whole cascade fits in 8 s (longer ones are compressed);
  *  - the main link (the step with the largest gain) gets +300 ms of slow motion and a 150 ms freeze;
- *  - the end: 300 ms of silence → count-up ≤ 1.5 s → one finisher ≤ 1 s → the council's stamp.
+ *  - the end: 300 ms of silence → count-up ≤ 1.5 s → one finisher ≤ 1 s (0.9 s) → the council's stamp.
  *  From the strike to the next decision ≤ 11 s. Holding speeds it up ×3; a click skips to the end.
  */
 export const STEP_FIRST_MS = 600;
 export const STEP_DROP_MS = 40;
 export const STEP_MIN_MS = 250;
-export const CASCADE_MAX_MS = 8000;
+/** 7.6 s of steps + ~0.3 s of rendering on a slow machine stays under the 8 s of the spec */
+export const CASCADE_MAX_MS = 7600;
 export const MAIN_SLOW_MS = 300;
 export const MAIN_FREEZE_MS = 150;
 export const HOLD_SPEEDUP = 3;
 export const SILENCE_MS = 300;
 export const COUNT_MS = 1500;
-export const FINISHER_MS = 1000;
+export const FINISHER_MS = 900;
 /** silence + count-up + finisher: the beat after a cascade before the next decision */
 export const AFTER_CASCADE_MS = SILENCE_MS + COUNT_MS + FINISHER_MS;
 export const REBUILD_MS = 700;
