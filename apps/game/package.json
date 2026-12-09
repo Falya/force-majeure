@@ -1,0 +1,25 @@
+{
+  "name": "@fm/game",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && vite build --mode single",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@fm/content": "workspace:*",
+    "@fm/sim": "workspace:*",
+    "@fm/telemetry": "workspace:*",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.3",
+    "vite": "^5.4.11",
+    "vite-plugin-singlefile": "^2.0.3"
+  }
+}

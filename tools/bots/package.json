@@ -1,0 +1,23 @@
+{
+  "name": "@fm/bots",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@fm/content": "workspace:*",
+    "@fm/sim": "workspace:*"
+  },
+  "scripts": {
+    "bots": "tsx src/run.ts",
+    "determinism": "tsx src/check-determinism.ts",
+    "season": "tsx src/console-season.ts",
+    "reference": "tsx src/reference.ts",
+    "pace": "tsx src/pace.ts",
+    "playtest": "tsx src/playtest-report.ts"
+  }
+}

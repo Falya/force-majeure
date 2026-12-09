@@ -1,0 +1,11 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/sim" },
+    { "path": "packages/content" },
+    { "path": "packages/telemetry" },
+    { "path": "tools/bots" },
+    { "path": "apps/game" },
+    { "path": "apps/game/tsconfig.node.json" }
+  ]
+}
