@@ -9,15 +9,14 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@fm/content": "workspace:*",
-    "@fm/sim": "workspace:*"
+    "@fm/sim": "workspace:*",
+    "@fm/content": "workspace:*"
   },
   "scripts": {
     "bots": "tsx src/run.ts",
     "determinism": "tsx src/check-determinism.ts",
-    "season": "tsx src/console-season.ts",
-    "reference": "tsx src/reference.ts",
-    "pace": "tsx src/pace.ts",
-    "playtest": "tsx src/playtest-report.ts"
+    "show": "tsx src/show.ts",
+    "run": "tsx src/console-run.ts",
+    "pace": "tsx src/pace.ts"
   }
 }
