@@ -58,12 +58,12 @@ export function randomSeed(): string {
 
 /**
  * Strike preview depth (TZ §4 A/B flag): `?preview=2` shows the first two cascade steps exactly and "…?" after;
- * `?preview=full` shows the whole cascade. Build default comes from VITE_PREVIEW, else 2.
+ * `?preview=full` shows the whole cascade. Default: full (author asked for more information, 2026-12-09); VITE_PREVIEW=2 flips the build default.
  */
 export function previewMode(): '2' | 'full' {
   const q = new URLSearchParams(location.search).get('preview');
   if (q === '2' || q === 'full') return q;
-  return import.meta.env.VITE_PREVIEW === 'full' ? 'full' : '2';
+  return import.meta.env.VITE_PREVIEW === '2' ? '2' : 'full';
 }
 
 /** Coach tips already seen in this browser. */
