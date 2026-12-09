@@ -118,6 +118,12 @@ export const greedyBot: Strategy = (s, rules) => {
   return { type: 'next' };
 };
 
+/** Greedy with the full preview (A/B flag preview=full): placement by links, strike by the full cascade. */
+export const greedyFullBot: Strategy = (s, rules, rng) => {
+  if (s.phase === 'strike') return strikeFull(s, rules);
+  return greedyBot(s, rules, rng);
+};
+
 /** Strike with full knowledge: best full score (second act sees the board left by the first). */
 export const strikeFull = (s: RunState, rules: Rules): Action => {
   const o = argmax(strikeOptions(s, rules), (x) => x.full);

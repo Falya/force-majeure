@@ -85,6 +85,9 @@ importers:
       '@fm/sim':
         specifier: workspace:*
         version: link:../../packages/sim
+      '@fm/telemetry':
+        specifier: workspace:*
+        version: link:../../packages/telemetry
 
 packages:
 

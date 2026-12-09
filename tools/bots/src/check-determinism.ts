@@ -5,7 +5,7 @@
  * every event's cause precedes it, events are in time order.
  * Usage: tsx src/check-determinism.ts [seeds=500]
  */
-import { ACTS, DEFAULT_RULES, N, makeRng, newCity, resolve } from '@fm/sim';
+import { ACTS, DEFAULT_RULES, N, makeRng, randomCity, resolve } from '@fm/sim';
 
 const SEEDS = Number(process.argv[2] ?? 500);
 let cascades = 0;
@@ -16,8 +16,8 @@ const fail: string[] = [];
 
 for (let s = 0; s < SEEDS; s++) {
   const seed = `det-${s}`;
-  const a = newCity(makeRng(seed));
-  const b = newCity(makeRng(seed));
+  const a = randomCity(makeRng(seed));
+  const b = randomCity(makeRng(seed));
   if (JSON.stringify(a) !== JSON.stringify(b)) fail.push(`${seed}: town differs`);
   const people = a.people.reduce((x, y) => x + y, 0);
   for (const act of ACTS)

@@ -1,0 +1,122 @@
+[
+  {
+    "seed": "s25",
+    "bot": "planner:herd",
+    "round": 6,
+    "act": "bolt",
+    "target": 16,
+    "steps": 24,
+    "events": 74,
+    "score": 118320,
+    "kinds": 9,
+    "chain": "⚡(2,2) → 🦓🏠⛽⛽🏠🦓🏠🌲🎆🌲🌀🏠🏠🌀🔔🎆🏠🎆🔔🏦⛽🚰🦓🏦🚰🌀🌀🏦 = 435×272"
+  },
+  {
+    "seed": "s25",
+    "bot": "planner:herd",
+    "round": 5,
+    "act": "meteor",
+    "target": 23,
+    "steps": 24,
+    "events": 75,
+    "score": 28560,
+    "kinds": 9,
+    "chain": "☄(2,3) → 🦓🏠🏠⛽⛽🏠🦓🌲🎆🌲🌀🏠🏠🌀🔔🎆🏠🎆🔔⛽🚰🦓🏦🚰🌀🌲🌲 = 420×68"
+  },
+  {
+    "seed": "s25",
+    "bot": "planner:herd",
+    "round": 4,
+    "act": "bolt",
+    "target": 16,
+    "steps": 24,
+    "events": 64,
+    "score": 12750,
+    "kinds": 8,
+    "chain": "⚡(2,2) → 🦓🏠⛽⛽🏠🦓🏠🌲🎆🌲🌀🏠🏠🌀🔔🎆🏠🎆🔔⛽🚰🚰🌲🌲 = 375×34"
+  },
+  {
+    "seed": "s9",
+    "bot": "planner:fire",
+    "round": 4,
+    "act": "spark",
+    "target": 37,
+    "steps": 23,
+    "events": 44,
+    "score": 6355,
+    "kinds": 7,
+    "chain": "🔥(2,5) → 🌲🦓🌲🏠🎆🌲🌲🔔⛽🔔🏠🌲⛽⛽🏠🦓⛽🌲🏠🏠🚰🚰 = 205×31"
+  },
+  {
+    "seed": "s37",
+    "bot": "planner:water",
+    "round": 7,
+    "act": "flood",
+    "target": 7,
+    "steps": 22,
+    "events": 66,
+    "score": 16560,
+    "kinds": 11,
+    "chain": "🌊(0,1) → 🚰🦓🏠🌀🏦🔔🏠🍔🚰🎆🏠⛽🏠📺📺🎆🔔🏦🏠⛽🌲🚰⛽🏠🏠🌲🚰 = 360×46"
+  },
+  {
+    "seed": "s30",
+    "bot": "planner:water",
+    "round": 7,
+    "act": "flood",
+    "target": 14,
+    "steps": 22,
+    "events": 69,
+    "score": 411680,
+    "kinds": 10,
+    "chain": "🌊(0,2) → 🔔🦓🏠🎆🚰🎆⛽🏠🌀🔔🚰🏠🔔⛽📺🏠🎆🏦📺🏠🏦🌲⛽🏦🏠🏦🏦🚰🚰 = 415×992"
+  },
+  {
+    "seed": "s8",
+    "bot": "planner:water",
+    "round": 6,
+    "act": "flood",
+    "target": 21,
+    "steps": 22,
+    "events": 51,
+    "score": 93600,
+    "kinds": 9,
+    "chain": "🌊(0,3) → 🦓🚰🚰🌲🏠🌀🏠🔔⛽⛽🔔🚰🏦📺🏦🌲🏦🏦🚰 = 225×416"
+  },
+  {
+    "seed": "s8",
+    "bot": "planner:water",
+    "round": 6,
+    "act": "flood",
+    "target": 21,
+    "steps": 22,
+    "events": 48,
+    "score": 50400,
+    "kinds": 9,
+    "chain": "🌊(0,3) → 🦓🚰🚰🌲🏠🌀🏠🔔⛽⛽🔔🚰🏦📺🏦🌲🏦🏦🚰 = 225×224"
+  },
+  {
+    "seed": "s30",
+    "bot": "planner:water",
+    "round": 4,
+    "act": "flood",
+    "target": 14,
+    "steps": 22,
+    "events": 67,
+    "score": 29640,
+    "kinds": 9,
+    "chain": "🌊(0,2) → 🔔🦓🏠🎆🏠🌀🏠🎆⛽🌲⛽🏠🚰🎆🏠🚰🏠🔔🏦🏦🚰🚰 = 390×76"
+  },
+  {
+    "seed": "s25",
+    "bot": "planner:herd",
+    "round": 3,
+    "act": "bolt",
+    "target": 16,
+    "steps": 22,
+    "events": 60,
+    "score": 5520,
+    "kinds": 8,
+    "chain": "⚡(2,2) → 🦓🏠⛽⛽🏠🦓🏠🌲🎆🌲🏠🏠🌀🎆🔔🎆⛽🏠🚰🚰🌲🌲 = 345×16"
+  }
+]

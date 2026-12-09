@@ -1,5 +1,6 @@
 /** The starting town, built by seed (TZ §3.1: "город уже частично застроен по сиду"). */
-import type { Rng } from './rng';
+import { makeRng, type Rng } from './rng';
+import { resolve } from './resolve';
 import { DEFAULT_RULES, type Rules } from './rules';
 import { N, W, idx, type Board, type Cell, type Kind } from './types';
 
@@ -16,7 +17,27 @@ export function homes(board: Board, rules: Rules = DEFAULT_RULES): Board {
   return { cells: board.cells, people: board.cells.map((c) => (c.b === 'house' ? rules.perHouse : 0)) };
 }
 
-export function newCity(rng: Rng, rules: Rules = DEFAULT_RULES): Board {
+/**
+ * A playable starting town: the first town by seed whose best single strike (⚡, 🔥 or ☄ anywhere) reaches `minBest`.
+ * Deterministic: candidates are tried in order from the same seed.
+ */
+export function newCity(seed: string, rules: Rules = DEFAULT_RULES, minBest = 150): Board {
+  let best: Board | null = null;
+  let bestScore = -1;
+  for (let n = 0; n < 40; n++) {
+    const b = randomCity(makeRng(`${seed}#${n}`), rules);
+    let top = 0;
+    for (const act of ['bolt', 'spark', 'meteor'] as const) for (let i = 0; i < N; i++) top = Math.max(top, resolve(b, act, i, rules).score);
+    if (top >= minBest) return b;
+    if (top > bestScore) {
+      bestScore = top;
+      best = b;
+    }
+  }
+  return best!;
+}
+
+export function randomCity(rng: Rng, rules: Rules = DEFAULT_RULES): Board {
   const b = emptyBoard();
   const kinds = [...BASE, ...rng.shuffle(EXTRA).slice(0, 2)];
   // the church sits in the middle 3×3 so crowds can reach it; everything else anywhere

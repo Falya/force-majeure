@@ -10,13 +10,17 @@
   },
   "dependencies": {
     "@fm/sim": "workspace:*",
-    "@fm/content": "workspace:*"
+    "@fm/content": "workspace:*",
+    "@fm/telemetry": "workspace:*"
   },
   "scripts": {
     "bots": "tsx src/run.ts",
     "determinism": "tsx src/check-determinism.ts",
     "show": "tsx src/show.ts",
     "run": "tsx src/console-run.ts",
-    "pace": "tsx src/pace.ts"
+    "pace": "tsx src/pace.ts",
+    "words": "tsx src/wordcount.ts",
+    "playtest": "tsx src/playtest-report.ts",
+    "tutorial": "tsx src/tutorial.ts"
   }
 }

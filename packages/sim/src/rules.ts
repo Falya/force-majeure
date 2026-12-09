@@ -18,9 +18,8 @@ export interface Rules {
   fireworksRange: number;
   /** windmill: length of a turned line of fire / blast / water */
   windmillRange: number;
-  /** quota per round: base[season] × roundMul[round in season] */
-  quotaBase: number[];
-  quotaRoundMul: number[];
+  /** quota ("молитвы") for each round of the run, 3 seasons × 3 rounds */
+  quotas: number[];
   /** run shape */
   seasons: number;
   roundsPerSeason: number;
@@ -45,8 +44,7 @@ export const DEFAULT_RULES: Rules = {
   perHouse: 3,
   fireworksRange: 2,
   windmillRange: 3,
-  quotaBase: [100, 250, 600],
-  quotaRoundMul: [1, 1.5, 2],
+  quotas: [60, 120, 180, 250, 400, 600, 800, 1200, 1800],
   seasons: 3,
   roundsPerSeason: 3,
   buildsPerRound: 3,
@@ -59,7 +57,5 @@ export const DEFAULT_RULES: Rules = {
 };
 
 export function quota(rules: Rules, round: number): number {
-  const season = Math.floor(round / rules.roundsPerSeason);
-  const r = round % rules.roundsPerSeason;
-  return Math.round((rules.quotaBase[season] ?? rules.quotaBase[rules.quotaBase.length - 1]!) * (rules.quotaRoundMul[r] ?? 1));
+  return rules.quotas[Math.min(round, rules.quotas.length - 1)]!;
 }

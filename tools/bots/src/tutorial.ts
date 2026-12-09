@@ -1,0 +1,12 @@
+import { ACTS, DEFAULT_RULES, N, TUTORIAL_TOWN, boardFromRows, boardToRows, resolve } from '@fm/sim';
+const rows = process.argv[2] ? process.argv[2].split('/') : TUTORIAL_TOWN;
+const b = boardFromRows(rows);
+console.log(boardToRows(b).join('\n'));
+const fw = b.cells.findIndex((c) => c.b === 'fireworks');
+const c = resolve(b, 'bolt', fw, DEFAULT_RULES);
+console.log('bolt on fireworks', c.chips, 'x', c.mult, '=', c.score, 'steps', c.steps);
+console.log(c.events.filter((e) => e.type === 'react' || e.type === 'flee').map((e) => `${e.t}:${e.type === 'flee' ? 'run' + e.n : e.b}${e.multAdd ? '+' + e.multAdd : ''}`).join(' '));
+const top: [number, string][] = [];
+for (const a of ACTS) for (let i = 0; i < N; i++) top.push([resolve(b, a, i).score, `${a}@${i % 7},${Math.floor(i / 7)}`]);
+top.sort((x, y) => y[0] - x[0]);
+console.log(top.slice(0, 6).map((x) => x.join(' ')).join(' | '));

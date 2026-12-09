@@ -264,14 +264,16 @@ export function resolve(board0: Board, act: Act, target: number, rules: Rules = 
     let goOn = travelling;
     switch (h.kind) {
       case 'water':
+        // water fills craters, douses what burns (grove, gas, fireworks: wet, they will not fire this cascade)
+        // and sets off everything else, washing it away (the windmill just turns it)
         if (c.b === null && c.ruin === 'crater') {
           c.ruin = 'pond';
           ev = emit(h, 'fill', { chips: rules.fillChips, ruin: 'pond' });
-          goOn = false; // the crater soaks it up
-        } else if (c.b !== null) {
-          wet.add(h.at);
-          if (c.b === 'house' && !fired.has(h.at) && people[h.at]! > 0) ev = fire(h, 'rubble', false);
-          else if (travelling) ev = emit(h, 'pass');
+        } else if (c.b !== null && !fired.has(h.at) && !wet.has(h.at)) {
+          if (c.b === 'grove' || c.b === 'gas' || c.b === 'fireworks') {
+            wet.add(h.at);
+            ev = emit(h, 'fizzle');
+          } else ev = fire(h, 'rubble', true);
         } else if (travelling) ev = emit(h, 'pass');
         break;
       case 'fire':
@@ -322,7 +324,8 @@ export function resolve(board0: Board, act: Act, target: number, rules: Rules = 
       for (const at of actFootprint('meteor', target)) sky(at, 'strike');
       break;
     case 'flood':
-      for (let x = 0; x < W; x++) sky(idx(x, y0), 'water');
+      // a wave from the west edge running east along the row
+      schedule({ t: 0, at: idx(0, y0), kind: 'water', from: -1, cause: -1, dir: [1, 0], left: W - 1 });
       break;
     case 'tornado': {
       // a travelling wind hit; from = -2 marks the tornado so its last cell becomes the cow (strike)

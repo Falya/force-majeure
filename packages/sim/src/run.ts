@@ -3,7 +3,8 @@
  *
  * Round order in the prototype: [council: 3 builds, the hand already dealt] → 2 acts → score vs quota. The very first round has no builds —
  * the town is already standing and the first decision is a strike (TZ task 7, concept "first 30 seconds").
- * After the score the council rebuilds every destroyed building where it stood; ruins of empty plots stay.
+ * After every act the council rebuilds every destroyed building where it stood; ruins of empty plots stay.
+ * Residents stay where they ran until the round ends.
  */
 import { boardFromRows, homes, newCity } from './city';
 import { makeRng, type Rng } from './rng';
@@ -55,8 +56,8 @@ export interface RunState {
 
 export type Action = { type: 'strike'; card: number; target: number } | { type: 'place'; offer: number; target: number } | { type: 'next' };
 
-/** The tutorial town (TZ task 7): one bolt on the fireworks sets off a chain that ends in a packed church. */
-export const TUTORIAL_TOWN = ['G.h.h.G', '.hG.T..', '..SFh..', 'h.GC.r.', '..h..G.', '.o..Z..', 'G...h..'];
+/** The tutorial town (TZ task 7): one bolt on the fireworks → gas → a line of groves; residents run into the temple, the fire reaches it last (135 × 28). */
+export const TUTORIAL_TOWN = ['hh.hh..', 'GGGGGh.', 'h.SF.G.', '.h...Gh', '...h.G.', '....CGh', '..h....'];
 
 function rngFor(seed: string, label: string): Rng {
   return makeRng(`${seed}|${label}`);
@@ -102,7 +103,7 @@ export function offersFor(seed: string, round: number, turn: number, rules: Rule
 
 export function newRun(seed: string, rules: Rules = DEFAULT_RULES, opts: { tutorial?: boolean } = {}): RunState {
   const tutorial = !!opts.tutorial;
-  const board = tutorial ? tutorialBoard(rules) : newCity(rngFor(seed, 'city'), rules);
+  const board = tutorial ? tutorialBoard(rules) : newCity(`${seed}|city`, rules);
   const s: RunState = {
     seed,
     tutorial,
@@ -136,12 +137,17 @@ function tutorialBoard(rules: Rules): Board {
   return boardFromRows(TUTORIAL_TOWN, rules);
 }
 
-/** The council rebuilds every destroyed building where it stood; ponds drain back into craters; everyone goes home. */
-export function rebuild(board: Board, rules: Rules = DEFAULT_RULES): Board {
+/**
+ * The council rebuilds every destroyed building where it stood.
+ * After an act (`endOfRound` false): residents stay where they ran — a crowd gathered by the first act is still in the church for the second.
+ * At the end of the round: ponds drain back into craters and everyone goes home.
+ */
+export function rebuild(board: Board, rules: Rules = DEFAULT_RULES, endOfRound = true): Board {
   const cells = board.cells.map((c) => {
     if (c.was) return { b: c.was, ruin: null, was: null };
-    return { b: c.b, ruin: c.ruin === 'pond' ? ('crater' as const) : c.ruin, was: null };
+    return { b: c.b, ruin: endOfRound && c.ruin === 'pond' ? ('crater' as const) : c.ruin, was: null };
   });
+  if (!endOfRound) return { cells, people: board.people.slice() };
   return homes({ cells, people: board.people }, rules);
 }
 
@@ -158,7 +164,8 @@ export function applyAction(prev: RunState, rules: Rules, a: Action, opts: { fra
       if (!act) throw new Error(`no card ${a.card}`);
       if (a.target < 0 || a.target >= N) throw new Error(`bad target ${a.target}`);
       const c = resolve(s.board, act, a.target, rules, opts);
-      s.board = c.board;
+      // the town stands again for the next act ("Горсовет постановил: отстроить заново")
+      s.board = rebuild(c.board, rules, false);
       s.last = c;
       s.hand.splice(a.card, 1);
       s.used.push(act);
@@ -181,7 +188,7 @@ export function applyAction(prev: RunState, rules: Rules, a: Action, opts: { fra
         s.phase = 'won';
         return s;
       }
-      s.board = rebuild(s.board, rules);
+      s.board = rebuild(s.board, rules, true);
       s.round++;
       s.phase = 'build';
       s.buildTurn = 0;
