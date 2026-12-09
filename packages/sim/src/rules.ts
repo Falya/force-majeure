@@ -53,7 +53,7 @@ export const DEFAULT_RULES: Rules = {
   actsPerRound: 2,
   handSize: 3,
   offers: 3,
-  deck: { bolt: 2, flood: 2, meteor: 2, tornado: 2, spark: 2, quake: 2 },
+  deck: { bolt: 3, flood: 2, meteor: 2, tornado: 2, spark: 2, quake: 1 },
   offerWeight: { grove: 3, gas: 2, fireworks: 2, tower: 2, church: 2, tv: 2, zoo: 2, food: 2, bank: 2, windmill: 2, house: 3 },
   maxSteps: 400,
 };
