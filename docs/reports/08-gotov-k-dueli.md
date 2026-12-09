@@ -6,7 +6,7 @@
 ```
 pnpm install
 pnpm check                      # lint + typecheck + сборка — зелёный
-pnpm build                      # → apps/game/dist/force-majeure.html (≈170 КБ, двойной клик)
+pnpm build                      # → apps/game/dist/force-majeure.html (≈200 КБ, двойной клик)
 ```
 - Первый запуск в браузере — обучение (одна молния). Повторить — окно инкогнито.
 - `?preview=full` — полное превью удара (A/B из ТЗ §4); `?seed=слово` — тот же город; `?lang=en`.
