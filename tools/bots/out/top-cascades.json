@@ -1,122 +1,273 @@
 [
   {
-    "seed": "s54",
-    "bot": "planner:water",
-    "round": 9,
-    "act": "flood",
-    "target": 14,
-    "steps": 24,
-    "events": 92,
-    "score": 226300,
-    "kinds": 11,
-    "chain": "🌊(0,2) → 🔔🦓🎆🏠🏠🎆🏠🚰🎆🎆🏠🌲🍔🏠🏠🍔🔔📺⛽🚰⛽🔔🔔🏦🚰🏦🌀🌲🚰🏠🚰 = 775×292"
-  },
-  {
-    "seed": "s19",
-    "bot": "omniscient",
-    "round": 3,
-    "act": "spark",
-    "target": 0,
-    "steps": 24,
-    "events": 49,
-    "score": 23650,
-    "kinds": 9,
-    "chain": "🔥(0,0) → 🏠🏠🌲🏠🏠🌲🏠🏠🌲🌲🔔🏠🏠🦓🔔🔔🌀⛽🦓🎆🏦🚰 = 215×110"
-  },
-  {
-    "seed": "s19",
-    "bot": "planner:crowd",
-    "round": 3,
-    "act": "spark",
-    "target": 0,
-    "steps": 24,
-    "events": 49,
-    "score": 23650,
-    "kinds": 9,
-    "chain": "🔥(0,0) → 🏠🏠🌲🏠🏠🌲🏠🏠🌲🌲🔔🏠🏠🦓🔔🔔🌀⛽🦓🎆🏦🚰 = 215×110"
-  },
-  {
-    "seed": "s19",
-    "bot": "planner:herd",
-    "round": 3,
-    "act": "spark",
-    "target": 0,
-    "steps": 24,
-    "events": 50,
-    "score": 20240,
-    "kinds": 9,
-    "chain": "🔥(0,0) → 🏠🏠🌲🏠🏠🌲🏠🦓🌲🌲🔔🏠🏠🦓🔔🔔🌀⛽🦓🎆🏦🚰 = 220×92"
-  },
-  {
-    "seed": "s19",
-    "bot": "planner:fire",
-    "round": 3,
-    "act": "spark",
-    "target": 0,
-    "steps": 24,
-    "events": 48,
-    "score": 18490,
-    "kinds": 9,
-    "chain": "🔥(0,0) → 🏠🏠🌲🏠🏠🌲🏠🏠🌲🌲🔔🏠🏠🦓🔔🌲🌀⛽🦓🎆🏦🚰 = 215×86"
-  },
-  {
-    "seed": "s19",
-    "bot": "planner:water",
-    "round": 3,
-    "act": "spark",
-    "target": 0,
-    "steps": 24,
-    "events": 59,
-    "score": 16650,
-    "kinds": 9,
-    "chain": "🔥(0,0) → 🏠🏠🌲🏠🏠🌲🏠🌲🔔🏠🏠🦓🚰🔔🌲🚰🌀⛽🦓🎆🏦🚰 = 225×74"
-  },
-  {
-    "seed": "s2997",
-    "bot": "tourist",
-    "round": 9,
-    "act": "meteor",
-    "target": 26,
-    "steps": 24,
-    "events": 51,
-    "score": 14560,
-    "kinds": 9,
-    "chain": "☄(5,3) → 🔔🚰🏠⛽🏠🏦🏠⛽🏠🦓🌲🏠🌲🔔🌀🌲🌲🎆🏠🌲🔔🚰🏠🚰 = 260×56"
-  },
-  {
-    "seed": "s2796",
-    "bot": "greedy-full",
-    "round": 4,
-    "act": "flood",
-    "target": 7,
-    "steps": 24,
-    "events": 54,
-    "score": 840,
-    "kinds": 8,
-    "chain": "🌊(0,1) → 🍔🦓🌀🌲⛽🌲🌲🏠🏠🔔🚰🌀🚰🚰🚰🚰 = 120×7"
-  },
-  {
-    "seed": "s2616",
-    "bot": "tourist",
     "round": 6,
-    "act": "flood",
-    "target": 7,
-    "steps": 24,
-    "events": 33,
-    "score": 200,
-    "kinds": 6,
-    "chain": "🌊(0,1) → 🍔🏠🦓🌲🏠🏠🌀🦓🏠🏠🚰🚰 = 200×1"
+    "act": "meteor",
+    "score": 91200,
+    "steps": 32,
+    "scoringSteps": 19,
+    "combos": [
+      "faith",
+      "mayorTv",
+      "domino",
+      "inTime",
+      "claim",
+      "planned"
+    ],
+    "money": 6,
+    "top3": [
+      "tv",
+      "fireworks",
+      "fireworks"
+    ],
+    "mineTop": true,
+    "chain": "☄(4,1) → 🦓🏠🏠🔔🔔🌲🌲🎆🏦🏦📺🔔⛽🏠🎆🏢🌀🎆🌀🚰🏠🚒🚰🚰🚰🚰 = 380×240",
+    "kinds": 12,
+    "target": "4,1",
+    "seed": "s85",
+    "bot": "greedy"
   },
   {
-    "seed": "s16",
-    "bot": "planner:water",
     "round": 8,
-    "act": "quake",
-    "target": 0,
-    "steps": 23,
-    "events": 83,
-    "score": 1681920,
+    "act": "meteor",
+    "score": 86317,
+    "steps": 32,
+    "scoringSteps": 15,
+    "combos": [
+      "panic",
+      "faith",
+      "domino",
+      "bbq",
+      "inTime",
+      "claim",
+      "planned"
+    ],
+    "money": 0,
+    "top3": [
+      "tv",
+      "bank",
+      "church"
+    ],
+    "mineTop": true,
+    "chain": "☄(2,6) → ⛽🚒🏠🏠🔔📺⛽🦓🏠🏦🏦🏢🔔🎆🦓🏠🌲🌲🔔🌲🏦📺🦓🚰🌲🔔🚰🚰🚰 = 325×265.6",
     "kinds": 11,
-    "chain": "🫨(0,0) → 🌲🏠🏠🚰🏠🏠🦓🎆🏠⛽🏠🏠🏠🎆🍔🔔🔔📺🚰🌀🏠🏦🌲🎆🏦🎆🚰🏦🚰🌲🏦🏦 = 720×2336"
+    "target": "2,6",
+    "seed": "s85",
+    "bot": "omniscient"
+  },
+  {
+    "round": 8,
+    "act": "meteor",
+    "score": 86317,
+    "steps": 32,
+    "scoringSteps": 15,
+    "combos": [
+      "panic",
+      "faith",
+      "domino",
+      "bbq",
+      "inTime",
+      "claim",
+      "planned"
+    ],
+    "money": 0,
+    "top3": [
+      "tv",
+      "bank",
+      "church"
+    ],
+    "mineTop": true,
+    "chain": "☄(2,6) → ⛽🚒🏠🏠🔔📺⛽🦓🏠🏦🏦🏢🔔🎆🦓🏠🌲🌲🔔🌲🏦📺🦓🚰🌲🔔🚰🚰🚰 = 325×265.6",
+    "kinds": 11,
+    "target": "2,6",
+    "seed": "s85",
+    "bot": "planner:herd"
+  },
+  {
+    "round": 8,
+    "act": "meteor",
+    "score": 86317,
+    "steps": 32,
+    "scoringSteps": 15,
+    "combos": [
+      "panic",
+      "faith",
+      "domino",
+      "bbq",
+      "inTime",
+      "claim",
+      "planned"
+    ],
+    "money": 0,
+    "top3": [
+      "tv",
+      "bank",
+      "church"
+    ],
+    "mineTop": true,
+    "chain": "☄(2,6) → ⛽🚒🏠🏠🔔📺⛽🦓🏠🏦🏦🏢🔔🎆🦓🏠🌲🌲🔔🌲🏦📺🦓🚰🌲🔔🚰🚰🚰 = 325×265.6",
+    "kinds": 11,
+    "target": "2,6",
+    "seed": "s85",
+    "bot": "planner:money"
+  },
+  {
+    "round": 7,
+    "act": "tornado",
+    "score": 180120,
+    "steps": 29,
+    "scoringSteps": 21,
+    "combos": [
+      "domino",
+      "faith",
+      "claim",
+      "planned"
+    ],
+    "money": 0,
+    "top3": [
+      "bank",
+      "bank",
+      "bank"
+    ],
+    "mineTop": true,
+    "chain": "🌪(0,5) → 🌲🏢🌲🏠🏠🌲🔔🍔🌲🚒🚰🦓🎆🏦🏠🎆🏠🚰🌀🏦🦓🏦🚰🌲⛽🎆🏦 = 395×456",
+    "kinds": 12,
+    "target": "0,5",
+    "seed": "s29",
+    "bot": "planner:fire"
+  },
+  {
+    "round": 6,
+    "act": "tornado",
+    "score": 77190,
+    "steps": 29,
+    "scoringSteps": 21,
+    "combos": [
+      "domino",
+      "faith",
+      "claim",
+      "planned"
+    ],
+    "money": 0,
+    "top3": [
+      "bank",
+      "bank",
+      "food"
+    ],
+    "mineTop": true,
+    "chain": "🌪(0,5) → 🌲🏢🌲🏠🏠🌲🔔🍔🌲🚒🚰🦓🎆🏠🎆🏠🚰🌀🦓🏦🚰🌲⛽🎆🏦 = 415×186",
+    "kinds": 12,
+    "target": "0,5",
+    "seed": "s29",
+    "bot": "planner:fire"
+  },
+  {
+    "round": 4,
+    "act": "tornado",
+    "score": 11812,
+    "steps": 29,
+    "scoringSteps": 18,
+    "combos": [
+      "missionary",
+      "inTime",
+      "bbq",
+      "domino",
+      "claim",
+      "planned"
+    ],
+    "money": 0,
+    "top3": [
+      "food",
+      "tower",
+      "fireworks"
+    ],
+    "mineTop": true,
+    "chain": "🌪(0,6) → 🏠🏠🚰🔔🏠🚰🚒🚰🦓🎆🏠🌲🍔🏢🌲🏠🌀⛽🎆🌀🎆🌲 = 315×37.5",
+    "kinds": 11,
+    "target": "0,6",
+    "seed": "s74",
+    "bot": "planner:herd"
+  },
+  {
+    "round": 6,
+    "act": "bolt",
+    "score": 16560,
+    "steps": 29,
+    "scoringSteps": 16,
+    "combos": [
+      "mayorTv",
+      "domino",
+      "panic",
+      "faith",
+      "inTime",
+      "claim",
+      "planned"
+    ],
+    "money": 0,
+    "top3": [
+      "bank",
+      "church",
+      "tower"
+    ],
+    "mineTop": true,
+    "chain": "⚡(4,5) → 🌀⛽🏢🏦📺🏠🔔🎆🏠🎆🔔🌀🚒🚰🏦🚰🚰🚰🚰 = 345×48",
+    "kinds": 10,
+    "target": "4,5",
+    "seed": "s85",
+    "bot": "greedy"
+  },
+  {
+    "round": 7,
+    "act": "bolt",
+    "score": 50820,
+    "steps": 28,
+    "scoringSteps": 16,
+    "combos": [
+      "domino",
+      "panic",
+      "faith",
+      "inTime",
+      "claim",
+      "planned"
+    ],
+    "money": 0,
+    "top3": [
+      "tower",
+      "bank",
+      "bank"
+    ],
+    "mineTop": true,
+    "chain": "⚡(4,4) → ⛽🏦📺🏠🔔🎆🏢🎆🎆🔔🌀🚰🏦🏠🏦🏠🚒🚰🚰🚰🚰🚰 = 385×132",
+    "kinds": 10,
+    "target": "4,4",
+    "seed": "s85",
+    "bot": "greedy"
+  },
+  {
+    "round": 8,
+    "act": "bolt",
+    "score": 105363,
+    "steps": 27,
+    "scoringSteps": 19,
+    "combos": [
+      "inTime",
+      "faith",
+      "domino",
+      "mayorTv",
+      "panic",
+      "claim",
+      "planned"
+    ],
+    "money": 0,
+    "top3": [
+      "bank",
+      "tv",
+      "tv"
+    ],
+    "mineTop": true,
+    "chain": "⚡(3,4) → 🌲🏠🏠🍔🏠🚰🏠🔔🔔🚰🔔⛽🚒⛽🏦📺📺🌀🎆🏢🎆🌲📺🌀📺🏦🚰🏠 = 375×281",
+    "kinds": 12,
+    "target": "3,4",
+    "seed": "s87",
+    "bot": "omniscient"
   }
 ]
