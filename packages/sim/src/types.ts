@@ -4,9 +4,30 @@ export const W = 7;
 export const H = 7;
 export const N = W * H;
 
-/** Buildings (TZ §3.1). One building — one rule. */
-export const KINDS = ['grove', 'gas', 'fireworks', 'tower', 'church', 'tv', 'zoo', 'food', 'bank', 'windmill', 'house'] as const;
-export type Kind = (typeof KINDS)[number];
+/** Common buildings (TZ §3.1). One building — one rule. */
+export const COMMON = ['grove', 'gas', 'fireworks', 'tower', 'church', 'tv', 'zoo', 'food', 'bank', 'windmill', 'house'] as const;
+/** Special buildings (iteration 2 §3): gold frame, one rule, need a free plot (licence). */
+export const SPECIALS = ['office', 'monument', 'firehouse', 'museum', 'telecom', 'barn', 'belfry', 'pawnshop', 'newsroom'] as const;
+/** The one legendary building (iteration 2 §3). */
+export const LEGENDARY = ['circus'] as const;
+export const KINDS = [...COMMON, ...SPECIALS, ...LEGENDARY] as const;
+export type CommonKind = (typeof COMMON)[number];
+export type SpecialKind = (typeof SPECIALS)[number] | (typeof LEGENDARY)[number];
+export type Kind = CommonKind | SpecialKind;
+export type Rarity = 'common' | 'special' | 'legendary';
+export const isSpecial = (k: Kind | null | undefined): k is SpecialKind => !!k && !(COMMON as readonly string[]).includes(k);
+export const rarityOf = (k: Kind): Rarity => (k === 'circus' ? 'legendary' : isSpecial(k) ? 'special' : 'common');
+
+/** Acts that strike (count against the 2 strikes of a round) and omens (one per round, free). Iteration 2 §2.1. */
+export const STRIKE_ACTS = ['bolt', 'meteor', 'tornado', 'spark'] as const;
+export const OMEN_ACTS = ['flood', 'quake'] as const;
+export const isOmen = (a: Act): boolean => a === 'flood' || a === 'quake';
+
+/** Complaint families (iteration 2 §2.6): the family of a cascade's main link. */
+export const FAMILIES5 = ['fire', 'crowd', 'money', 'herd', 'sky'] as const;
+export type Family = (typeof FAMILIES5)[number];
+/** Ordinance (boss) — named after the complaint it answers; 'press' when nobody complained. */
+export type Boss = Family | 'press';
 
 /** What a destroyed cell turns into. A pond is a crater that caught water. */
 export type Ruin = 'ash' | 'crater' | 'rubble' | 'pond';
@@ -28,12 +49,14 @@ export interface Cell {
 
 export interface Board {
   cells: Cell[];
+  /** holy places: where the cow fell this round (cow cult, iteration 2 §4.1 gag 4); cleared at the end of the round */
+  holy?: number[];
   /** residents standing on each cell (houses at home, crowds in churches / at free food, panicking in the street) */
   people: number[];
 }
 
 /** What reaches a cell during a cascade. */
-export type HitKind = 'strike' | 'fire' | 'blast' | 'water' | 'herd' | 'wind' | 'shake';
+export type HitKind = 'strike' | 'fire' | 'blast' | 'water' | 'herd' | 'wind' | 'shake' | 'hose' | 'crowd';
 
 export type Dir = readonly [number, number];
 
@@ -51,7 +74,11 @@ export type EventType =
   /** a hit landed on something that does not react (ash, wet building, already fired) */
   | 'fizzle'
   /** quake moved the row */
-  | 'shift';
+  | 'shift'
+  /** residents bowing to the holy cow were hit: +mult per head */
+  | 'bow'
+  /** the first fire of the cascade went out (boss: fire inspection) */
+  | 'douse';
 
 export interface CascadeEvent {
   id: number;
@@ -83,7 +110,22 @@ export interface CascadeEvent {
   repeatOf?: number;
   /** windmill: new direction */
   dir?: Dir;
+  /** insurance paid for this event ($): the player's own building was destroyed */
+  pay?: number;
+  /** the mayor stood here and flew off: this event got an extra ×1.5 */
+  mayor?: boolean;
+  /** score gain of this event (total chips × mult after minus before) */
+  gain?: number;
 }
+
+export interface Combo {
+  id: ComboId;
+  /** event that completed the pattern */
+  at: number;
+}
+
+export const COMBOS = ['bbq', 'salute', 'panic', 'missionary', 'claim', 'planned', 'mayorTv', 'inTime', 'holyWater', 'relay', 'faith', 'domino'] as const;
+export type ComboId = (typeof COMBOS)[number];
 
 export interface Cascade {
   act: Act;
@@ -102,6 +144,16 @@ export interface Cascade {
   frames?: Board[];
   /** hit the step limit (must never happen; checked by the determinism script) */
   capped: boolean;
+  /** id of the main link: the event with the largest score gain (-1 if nothing scored) */
+  main: number;
+  /** insurance money this cascade earned */
+  money: number;
+  /** cells of the player's buildings paid for in this cascade */
+  paid: number[];
+  /** cow landings (tornado; twice with the barn) */
+  cows: number[];
+  /** named combos that happened */
+  combos: Combo[];
 }
 
 export const idx = (x: number, y: number): number => y * W + x;
