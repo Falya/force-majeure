@@ -117,7 +117,7 @@ function Runners({ e }: { e: CascadeEvent }) {
 
 export const BoardView = memo(function BoardView(p: BoardProps) {
   const { board } = p;
-  const chainCells = p.chain ? new Set(p.chain.map((e) => e.at)) : null;
+  const chainCells = p.chain ? new Set(p.chain.flatMap((e) => (e.to !== undefined && e.to >= 0 ? [e.at, e.to] : [e.at]))) : null;
   return (
     <svg className={`board ${p.dim ? 'dim' : ''}`} width={BOARD_PX} height={BOARD_PX} onPointerLeave={p.onLeave}>
       <defs>
@@ -206,6 +206,11 @@ export const BoardView = memo(function BoardView(p: BoardProps) {
             .filter((e) => e.from >= 0 && e.type !== 'flee')
             .map((e) => (
               <Arrow key={`ch${e.id}`} from={e.from} to={e.at} cls="chainline" />
+            ))}
+          {p.chain
+            .filter((e) => e.type === 'flee' && (e.to ?? -1) >= 0)
+            .map((e) => (
+              <Arrow key={`cf${e.id}`} from={e.at} to={e.to!} cls="lk crowdl" />
             ))}
         </g>
       )}

@@ -179,6 +179,11 @@ export function chainOf(c: Cascade, ids: number[]): CascadeEvent[] {
       id = c.events[id]!.cause;
     }
   }
+  // a crowd multiplier comes from the residents who ran in before: show their runs too
+  for (const e of c.events) {
+    if (!keep.has(e.id) || e.type !== 'react' || (e.b !== 'church' && e.b !== 'food')) continue;
+    for (const f of c.events) if (f.type === 'flee' && f.to === e.at && f.id < e.id) keep.add(f.id);
+  }
   return c.events.filter((e) => keep.has(e.id));
 }
 
