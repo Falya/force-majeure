@@ -1,7 +1,8 @@
 /** Shell: main menu and pause (Esc / corner button): resume, restart, volume, language, main menu. */
 import { useCallback, useEffect, useState } from 'react';
 import { t } from '@fm/content';
-import { linkSeed, loadSettings, previewMode, randomSeed, saveSettings, type Settings } from './settings';
+import { flag, linkSeed, loadSettings, previewMode, randomSeed, saveSettings, setFlag, type Settings } from './settings';
+import { Game } from './Game';
 import { setAudioPaused, setVolume, uiClick, unlockAudio } from './audio';
 import { downloadLog, pauseEnd, pauseStart, track } from './tele';
 
@@ -10,7 +11,9 @@ export function App() {
   const [seed, setSeed] = useState<string | null>(null);
   const [run, setRun] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [tutorial, setTutorial] = useState(false);
   const lang = st.lang;
+  const preview = previewMode();
 
   useEffect(() => {
     saveSettings(st);
@@ -37,8 +40,9 @@ export function App() {
     return () => removeEventListener('keydown', onKey);
   }, [paused, seed, setPause]);
 
-  function start(s: string) {
+  function start(s: string, tut = false) {
     unlockAudio();
+    setTutorial(tut);
     uiClick();
     if (seed) track('run_restart', { from: seed, to: s });
     setSeed(s);
@@ -62,16 +66,30 @@ export function App() {
         <div className="menu">
           <h1>{t('title', lang)}</h1>
           <div className="sub">🏘 → ⚡ → 🎆 → ⛪ → 🏗</div>
-          <button className="primary big" onClick={() => start(linkSeed() ?? randomSeed())}>
-            {t('newRun', lang)}
+          <button
+            className="primary big"
+            onClick={() => {
+              const first = !flag('played') && !linkSeed();
+              setFlag('played');
+              start(linkSeed() ?? randomSeed(), first);
+            }}
+          >
+            {!flag('played') ? t('firstRun', lang) : t('newRun', lang)}
           </button>
           {settings}
         </div>
       )}
       {seed && (
-        <div className="game" key={run}>
-          <div className="placeholder">{seed}</div>
-        </div>
+        <Game
+          key={run}
+          seed={seed}
+          tutorial={tutorial}
+          lang={lang}
+          paused={paused}
+          preview={preview}
+          onMenu={() => setSeed(null)}
+          onAnother={() => start(randomSeed())}
+        />
       )}
       {seed && (
         <button className="pausebtn" onClick={() => setPause(!paused)} aria-label="pause">
@@ -84,7 +102,7 @@ export function App() {
           <button className="primary big" onClick={() => setPause(false)}>
             ▶ {t('resume', lang)}
           </button>
-          <button onClick={() => start(seed)}>↺ {t('restart', lang)}</button>
+          <button onClick={() => start(seed, tutorial)}>↺ {t('restart', lang)}</button>
           <button onClick={() => downloadLog({ seed })}>⬇ {t('downloadLog', lang)}</button>
           {settings}
           <button

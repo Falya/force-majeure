@@ -54,3 +54,31 @@ function blip(freq: number, dur: number, type: OscillatorType, gain: number, whe
 export function uiClick(): void {
   blip(880, 0.04, 'triangle', 0.12);
 }
+
+/** One cascade step: a thud for blasts/strikes, a crackle for fire, a splash for water, a rising ding when the multiplier grows. */
+export function stepSound(kinds: { blast: boolean; fire: boolean; water: boolean; herd: boolean; mult: number; step: number }): void {
+  if (kinds.blast) {
+    blip(90, 0.25, 'sawtooth', 0.22);
+    blip(60, 0.3, 'sine', 0.35);
+  }
+  if (kinds.fire) blip(300 + kinds.step * 20, 0.06, 'square', 0.06);
+  if (kinds.water) blip(700, 0.12, 'sine', 0.12, 0, master);
+  if (kinds.herd) blip(140, 0.12, 'triangle', 0.2);
+  if (kinds.mult > 0) {
+    const f = 440 * Math.min(4, 1 + Math.log2(1 + kinds.mult) / 3);
+    blip(f, 0.12, 'triangle', 0.2);
+    blip(f * 1.5, 0.16, 'sine', 0.14, 0.05);
+  }
+}
+
+/** The cascade total lands. */
+export function totalSound(big: boolean): void {
+  [523, 659, 784].forEach((f, i) => blip(f, 0.3, 'triangle', 0.18, i * 0.07));
+  if (big) blip(1046, 0.5, 'sine', 0.16, 0.24);
+}
+
+/** A building is placed / the council rebuilds. */
+export function buildSound(): void {
+  blip(330, 0.08, 'square', 0.1);
+  blip(495, 0.1, 'triangle', 0.14, 0.06);
+}
