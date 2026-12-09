@@ -71,9 +71,14 @@ export function Postcard({ n, lang, id }: { n: NewsItem; lang: Lang; id?: string
           </text>
         )}
         {n.mine && (
-          <text x={210} y={194} fontSize={13} fontWeight={700}>
-            🔨 {glyphOf(n.mine.kind)} {t('source', lang)} ({t('round1', lang)} {n.mine.round + 1})
-          </text>
+          <>
+            <text x={210} y={192} fontSize={13} fontWeight={700}>
+              {t('source', lang)}
+            </text>
+            <text x={210} y={212} fontSize={14} fontWeight={700}>
+              🔨 {glyphOf(n.mine.kind)} ({t('round1', lang)} {n.mine.round + 1})
+            </text>
+          </>
         )}
         <text x={210} y={240} fontSize={11} opacity={0.7}>
           FORCE MAJEURE · seed {n.seed}
